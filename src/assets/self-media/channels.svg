@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="视频号">
+  <title>视频号</title>
+  <rect width="64" height="64" rx="14" fill="#111111"/>
+  <path d="M32 32C24 19 18 13 16 19C13 26 19 49 23 46C29 42 40 17 47 17C54 17 47 48 43 46C39 43 35 37 32 32Z"
+    fill="none" stroke="#efa64a" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

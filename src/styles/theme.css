@@ -1,0 +1,137 @@
+:root {
+  --radius: 0.5rem;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0.005 285);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0.005 285);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0.005 285);
+  --primary: oklch(0.185 0.006 285);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.967 0.003 265);
+  --secondary-foreground: oklch(0.21 0.006 285);
+  --muted: oklch(0.967 0.003 265);
+  --muted-foreground: oklch(0.52 0.014 265);
+  --accent: oklch(0.962 0.004 265);
+  --accent-foreground: oklch(0.185 0.006 285);
+  --destructive: oklch(0.577 0.225 27.3);
+  --border: oklch(0.922 0.005 265);
+  --input: oklch(0.915 0.006 265);
+  --ring: oklch(0.65 0.015 265);
+
+  /* High-signal telemetry tokens */
+  --telemetry-ink: oklch(0.205 0.008 285);
+  --telemetry-blue: oklch(0.53 0.19 258);
+  --telemetry-emerald: oklch(0.60 0.16 160);
+  --telemetry-amber: oklch(0.72 0.16 74);
+  --telemetry-rose: oklch(0.59 0.21 22);
+
+  --chart-1: var(--telemetry-ink);
+  --chart-2: var(--telemetry-emerald);
+  --chart-3: var(--telemetry-blue);
+  --chart-4: var(--telemetry-amber);
+  --chart-5: var(--telemetry-rose);
+
+  --sidebar: oklch(0.984 0.002 265);
+  --sidebar-foreground: oklch(0.25 0.008 285);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(0.948 0.005 265);
+  --sidebar-accent-foreground: oklch(0.145 0.005 285);
+  --sidebar-border: oklch(0.922 0.005 265);
+  --sidebar-ring: var(--ring);
+}
+
+.dark {
+  --background: oklch(0.145 0.007 275);
+  --foreground: oklch(0.965 0.003 265);
+  --card: oklch(0.172 0.008 275);
+  --card-foreground: oklch(0.965 0.003 265);
+  --popover: oklch(0.192 0.010 275);
+  --popover-foreground: oklch(0.965 0.003 265);
+  --primary: oklch(0.965 0.003 265);
+  --primary-foreground: oklch(0.16 0.007 275);
+  --secondary: oklch(0.232 0.010 275);
+  --secondary-foreground: oklch(0.965 0.003 265);
+  --muted: oklch(0.222 0.009 275);
+  --muted-foreground: oklch(0.68 0.014 265);
+  --accent: oklch(0.242 0.011 275);
+  --accent-foreground: oklch(0.965 0.003 265);
+  --destructive: oklch(0.66 0.20 24);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 14%);
+  --ring: oklch(0.55 0.02 265);
+
+  --telemetry-ink: oklch(0.93 0.005 265);
+  --telemetry-blue: oklch(0.66 0.17 256);
+  --telemetry-emerald: oklch(0.69 0.16 160);
+  --telemetry-amber: oklch(0.78 0.15 76);
+  --telemetry-rose: oklch(0.67 0.20 22);
+
+  --sidebar: oklch(0.122 0.006 275);
+  --sidebar-foreground: oklch(0.86 0.008 265);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: oklch(0.212 0.010 275);
+  --sidebar-accent-foreground: oklch(0.97 0.003 265);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: var(--ring);
+}
+
+/* Optional restrained Cobalt Accent preset for side-by-side preview comparison */
+:root[data-accent='cobalt'] {
+  --primary: oklch(0.51 0.195 258);
+  --primary-foreground: oklch(0.99 0 0);
+  --ring: oklch(0.51 0.195 258 / 35%);
+  --telemetry-ink: oklch(0.51 0.195 258);
+}
+
+.dark[data-accent='cobalt'] {
+  --primary: oklch(0.63 0.18 256);
+  --primary-foreground: oklch(0.99 0 0);
+  --ring: oklch(0.63 0.18 256 / 40%);
+  --telemetry-ink: oklch(0.66 0.17 256);
+}
+
+@theme inline {
+  --font-inter: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
+  --font-manrope: 'Manrope', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+    'Microsoft YaHei UI', sans-serif;
+
+  --radius-sm: calc(var(--radius) - 3px);
+  --radius-md: calc(var(--radius) - 1px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
