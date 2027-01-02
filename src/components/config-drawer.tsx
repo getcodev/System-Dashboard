@@ -1,7 +1,8 @@
-import { Check, RotateCcw, Settings } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { BookOpen, Check, RotateCcw, Settings } from 'lucide-react'
 import { appMessage, appNotify } from '@/lib/feedback'
 import { cn } from '@/lib/utils'
-import { useMockStore } from '@/mocks/mock-db'
+import { authAdminService } from '@/services/admin'
 import {
   type BoxSurface,
   type ContainerWidth,
@@ -47,7 +48,6 @@ export function ConfigDrawer({ showTrigger = true }: { showTrigger?: boolean }) 
   const transition = useUiPrefsStore((s) => s.transition)
   const setTransition = useUiPrefsStore((s) => s.setTransition)
   const resetPrefs = useUiPrefsStore((s) => s.resetPrefs)
-  const resetAllMockData = useMockStore((s) => s.resetAllMockData)
 
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -333,10 +333,10 @@ export function ConfigDrawer({ showTrigger = true }: { showTrigger?: boolean }) 
             </div>
           </section>
 
-          {/* 7. 动效 */}
-          <section>
+          {/* 7. 动效与规范画廊入口 */}
+          <section className='space-y-3'>
             <div className='mb-2 text-xs font-medium tracking-[0.04em] text-[var(--foreground-tertiary)] uppercase'>
-              动效
+              动效与设计规范
             </div>
             <div className='flex min-h-9 items-center justify-between gap-3 text-[13px] text-[var(--foreground-secondary)]'>
               <span>页面切换过渡动效</span>
@@ -346,6 +346,18 @@ export function ConfigDrawer({ showTrigger = true }: { showTrigger?: boolean }) 
                 aria-label='页面切换过渡动效'
               />
             </div>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              asChild
+              className='w-full justify-start'
+            >
+              <Link to='/design-system' onClick={() => setOpen(false)}>
+                <BookOpen className='size-3.5 text-primary' />
+                打开量化设计令牌与组件画廊 (/design-system)
+              </Link>
+            </Button>
           </section>
         </div>
 
@@ -368,7 +380,7 @@ export function ConfigDrawer({ showTrigger = true }: { showTrigger?: boolean }) 
             variant='secondary'
             size='sm'
             onClick={() => {
-              resetAllMockData()
+              authAdminService.resetSimulationData()
               appMessage.success('已重置全量业务仿真数据')
             }}
           >

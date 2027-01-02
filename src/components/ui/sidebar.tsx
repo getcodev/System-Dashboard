@@ -695,10 +695,9 @@ function SidebarMenuSubButton({
       data-size={size}
       data-active={isActive}
       className={cn(
-        'flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 text-sidebar-foreground ring-sidebar-ring outline-hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 rtl:translate-x-px [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-inherit',
-        'data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground',
-        size === 'sm' && 'text-xs',
-        size === 'md' && 'text-sm',
+        'flex min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-[8px] px-2.5 font-normal text-[var(--menu-fg)] ring-sidebar-ring outline-hidden transition-colors hover:bg-[var(--menu-hover)] hover:text-foreground focus-visible:ring-2 active:bg-[var(--menu-hover)] disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 rtl:translate-x-px [&>span:last-child]:truncate [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-[var(--menu-icon)]',
+        'data-[active=true]:bg-[var(--menu-active-bg)] data-[active=true]:font-medium data-[active=true]:text-[var(--menu-active-fg)] data-[active=true]:[&>svg]:text-[var(--menu-active-fg)] [[data-menu=dark]_&:not([data-active=true]):hover]:text-white [[data-menu=dark]_&:not([data-active=true]):hover>svg]:text-white',
+        size === 'sm' ? 'h-7 text-xs' : 'h-8 text-[13px] leading-5',
         'group-data-[collapsible=icon]:hidden',
         className
       )}

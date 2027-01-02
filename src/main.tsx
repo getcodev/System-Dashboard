@@ -60,9 +60,6 @@ const queryClient = new QueryClient({
         }
         if (error.response?.status === 500) {
           toast.error('服务端内部响应异常')
-          if (import.meta.env.PROD) {
-            router.navigate({ to: '/500' })
-          }
         }
       }
     },

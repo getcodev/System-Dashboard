@@ -12,14 +12,23 @@ type Team = {
   plan: string
 }
 
+type NavSubTab = {
+  tab: string
+  title: string
+  keywords?: string
+  permissions?: string[]
+}
+
 type BaseNavItem = {
   title: string
   badge?: string
   icon?: React.ElementType
+  permissions?: string[]
 }
 
 type NavLink = BaseNavItem & {
   url: LinkProps['to'] | (string & {})
+  subTabs?: NavSubTab[]
   items?: never
 }
 
@@ -41,4 +50,11 @@ type SidebarData = {
   navGroups: NavGroup[]
 }
 
-export type { SidebarData, NavGroup, NavItem, NavCollapsible, NavLink }
+export type {
+  SidebarData,
+  NavGroup,
+  NavItem,
+  NavCollapsible,
+  NavLink,
+  NavSubTab,
+}

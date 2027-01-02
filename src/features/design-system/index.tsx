@@ -52,7 +52,20 @@ import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
 import { triggerNavigationProgress } from '@/components/navigation-progress'
 import { SecretCopy } from '@/components/secret-copy'
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from '@/components/ui/accordion'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from '@/components/ui/hover-card'
+import { Progress } from '@/components/ui/progress'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { StatusIcon } from '@/components/ui/status-icon'
 import {
   AlertDialog,
@@ -330,6 +343,7 @@ const TOC_ITEMS = [
   ['biz-ai', '8. AI 提示词与配额控制'],
   ['biz-gov', '9. RBAC 权限树与证照灯箱'],
   ['biz-ops', '10. 上传、流水、标签与日历'],
+  ['radix-extra', '11. 三刀同化无头原语'],
 ] as const
 
 const OPS_BASELINE = new Set([
@@ -360,23 +374,38 @@ const AUDIT_BASELINE = new Set([
   'system:operation-log:detail',
 ])
 
+function makeSampleCertSvgDataUri(title: string, codeLabel: string, accent: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420" viewBox="0 0 640 420"><rect width="640" height="420" rx="12" fill="#fcfaf5"/><rect x="16" y="16" width="608" height="388" rx="8" fill="none" stroke="${accent}" stroke-width="2"/><text x="320" y="76" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="500" fill="#1e293b">${title}</text><text x="320" y="108" text-anchor="middle" font-family="monospace" font-size="13" fill="#64748b">${codeLabel}</text><line x1="56" y1="130" x2="584" y2="130" stroke="#e2e8f0"/><text x="64" y="176" font-family="sans-serif" font-size="14" fill="#334155">主体名称：杭州云帆智能科技有限公司</text><text x="64" y="214" font-family="sans-serif" font-size="14" fill="#334155">核验属性：真实受鉴权证照图像流预览样本</text><text x="64" y="252" font-family="sans-serif" font-size="14" fill="#334155">登记状态：存续（在营、开业、在册）</text><circle cx="516" cy="316" r="42" fill="none" stroke="#ef4444" stroke-width="2" opacity="0.65"/><text x="516" y="320" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#ef4444">核验样章</text></svg>`
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
+}
+
 const DEMO_KYC_DOCS: LightboxDocItem[] = [
   {
-    title: '杭州云帆智能科技有限公司 · 营业执照副本',
-    kind: 'license',
-    companyName: '杭州云帆智能科技有限公司',
-    creditCode: '91330106MA2K9F821X',
-    legalPerson: '周明远',
+    title: '企业工商实名 · 营业执照原件样本',
+    subtitle: '91330106MA2K9F821X',
+    imageUrl: makeSampleCertSvgDataUri(
+      '企业营业执照（受鉴权图像流样本）',
+      '统一社会信用代码：91330106MA2K9F821X',
+      '#c8a96a'
+    ),
   },
   {
-    title: '法定代表人身份证（人像面）',
-    kind: 'id_front',
-    legalPerson: '周明远',
+    title: '个人执业实名（律师）· 执业证第 1 页样本',
+    subtitle: '13301202110849201',
+    imageUrl: makeSampleCertSvgDataUri(
+      '律师执业证照（第 1 页样本）',
+      '执业证号：13301202110849201',
+      '#377dff'
+    ),
   },
   {
-    title: '法定代表人身份证（国徽面）',
-    kind: 'id_back',
-    legalPerson: '周明远',
+    title: '个人执业实名（医生）· 医师执业证样本',
+    subtitle: '110330100009812',
+    imageUrl: makeSampleCertSvgDataUri(
+      '医师执业证照（核验页样本）',
+      '执业证号：110330100009812',
+      '#00b98b'
+    ),
   },
 ]
 
@@ -478,6 +507,7 @@ export function DesignSystemGallery() {
   const [maskActive, setMaskActive] = useState(false)
   const [demoDialogOpen, setDemoDialogOpen] = useState(false)
   const [motionRun, setMotionRun] = useState(false)
+  const [triEntitlement, setTriEntitlement] = useState('inherit')
   const [demoPlan, setDemoPlan] = useState('flagship')
   const showBanner = useSystemBannerStore((s) => s.showBanner)
   const dismissBanner = useSystemBannerStore((s) => s.dismissBanner)
@@ -2169,22 +2199,16 @@ export function DesignSystemGallery() {
                     <div className='flex items-center justify-between gap-2'>
                       <div>
                         <h3 className='text-subtitle text-[var(--foreground-strong)]'>
-                          实名证照核验灯箱（ImageLightbox）
+                          实名证照图片流核验灯箱（ImageLightbox）
                         </h3>
                         <p className='text-xs text-[var(--foreground-tertiary)]'>
                           支持滚轮/按钮 50%–200% 缩放、±90° 旋转纠偏、←/→ 切图与 -18° 动态管理员水印
                         </p>
                       </div>
-                      <Link
-                        to='/approvals'
-                        className='inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline'
-                      >
-                        去实名审核页体验 <ChevronRight className='size-3.5' />
-                      </Link>
                     </div>
 
                     <div className='grid grid-cols-3 gap-3'>
-                      {['营业执照副本', '法人身份证人像面', '法人身份证国徽面'].map(
+                      {['企业营业执照样本', '律师执业证样本', '医师执业证样本'].map(
                         (label, idx) => (
                           <div key={label}>
                             <button
@@ -2372,6 +2396,109 @@ export function DesignSystemGallery() {
                   />
                 </div>
               </Card>
+            </section>
+
+            {/* 11. 三刀同化 Radix / Shadcn 无头原语：ToggleGroup / HoverCard / Progress / Accordion */}
+            <section id='radix-extra' className='scroll-mt-20 space-y-3.5'>
+              <h2 className='text-card-title text-[var(--foreground-strong)]'>
+                11. 按需同化无头原语 · ToggleGroup 三态胶囊 / HoverCard / Progress / Accordion
+              </h2>
+              <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-2'>
+                <Card className='space-y-4 p-5'>
+                  <div>
+                    <h3 className='text-subtitle text-[var(--foreground-strong)]'>
+                      三态权益胶囊 ToggleGroup 与悬停富卡片 HoverCard
+                    </h3>
+                    <p className='text-xs text-[var(--foreground-tertiary)]'>
+                      统一自单包 radix-ui 解构导入，锁定 400/500 字重并桥接 --surface / --primary-subtle 令牌
+                    </p>
+                  </div>
+
+                  <div className='flex flex-wrap items-center justify-between gap-2'>
+                    <span className='text-[13px] text-[var(--foreground-secondary)]'>
+                      自带大模型 API 覆盖策略
+                    </span>
+                    <ToggleGroup
+                      type='single'
+                      size='xs'
+                      value={triEntitlement}
+                      onValueChange={(v) => v && setTriEntitlement(v)}
+                    >
+                      <ToggleGroupItem value='inherit'>
+                        跟随套餐 (null)
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value='true'>
+                        强制开启 (true)
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value='false'>
+                        强制关闭 (false)
+                      </ToggleGroupItem>
+                    </ToggleGroup>
+                  </div>
+
+                  <div className='flex items-center justify-between border-t border-[var(--row-border)] pt-3.5'>
+                    <span className='text-xs text-[var(--foreground-tertiary)]'>
+                      自媒体 9 态队列细分悬停预览
+                    </span>
+                    <HoverCard>
+                      <HoverCardTrigger asChild>
+                        <Button variant='outline' size='xs'>
+                          队列 18 / 24 篇（悬停展开 9 态）
+                        </Button>
+                      </HoverCardTrigger>
+                      <HoverCardContent align='end' className='w-64 space-y-2'>
+                        <div className='font-medium text-[var(--foreground-strong)]'>
+                          自媒体文章 9 态实时计数
+                        </div>
+                        <div className='grid grid-cols-2 gap-1.5 font-mono text-xs tabular-nums'>
+                          <span>待生成: 2</span>
+                          <span>生成中: 1</span>
+                          <span className='text-[var(--danger-fg)]'>生成失败: 1</span>
+                          <span>待审核: 2</span>
+                          <span>已驳回: 0</span>
+                          <span>待发布: 3</span>
+                          <span>发布中: 1</span>
+                          <span className='text-[var(--success-fg)]'>已发布: 14</span>
+                        </div>
+                      </HoverCardContent>
+                    </HoverCard>
+                  </div>
+                </Card>
+
+                <Card className='space-y-4 p-5'>
+                  <div>
+                    <h3 className='text-subtitle text-[var(--foreground-strong)]'>
+                      多语义水位条 Progress 与折叠配置区 Accordion
+                    </h3>
+                    <p className='text-xs text-[var(--foreground-tertiary)]'>
+                      用于共享凭证今日 Token 水位预警及长抽屉高级参数折叠收纳
+                    </p>
+                  </div>
+
+                  <div className='space-y-2'>
+                    <div className='flex items-center justify-between text-xs tabular-nums'>
+                      <span className='text-[var(--foreground-secondary)]'>
+                        共享凭证今日 Token 消耗水位
+                      </span>
+                      <span className='font-mono text-[var(--warning-fg)]'>
+                        82.4% (预警线 80%)
+                      </span>
+                    </div>
+                    <Progress value={82.4} tone='warning' />
+                  </div>
+
+                  <Accordion type='single' collapsible className='border-t border-[var(--row-border)]'>
+                    <AccordionItem value='constraints'>
+                      <AccordionTrigger>
+                        正文结构化写作护栏（BodyGenerationConstraints）
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        开启后由服务端自动去重注入：禁编造事实资质、禁绝对化排名词、禁清单表格体、禁主动拼接联系方式。
+                      </AccordionContent>
+                    </AccordionItem>
+                  </Accordion>
+                </Card>
+              </div>
             </section>
           </div>
         </div>

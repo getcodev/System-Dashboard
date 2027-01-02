@@ -3,13 +3,13 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import {
   BookOpen,
   ChevronDown,
-  KeyRound,
   LogOut,
   Settings,
+  Shield,
   User,
 } from 'lucide-react'
 import { appMessage } from '@/lib/feedback'
-import { useMockStore } from '@/mocks/mock-db'
+import { authAdminService, useAdminSession } from '@/services/admin'
 import { useUiPrefsStore } from '@/stores/ui-prefs-store'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -24,18 +24,25 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
+const DEMO_RBAC_ACCOUNTS = [
+  { username: 'admin', label: 'admin（超管 * 全权限）' },
+  { username: 'ops_lin', label: 'ops_lin（运营主管 · 无超管模块）' },
+  { username: 'audit_chen', label: 'audit_chen（实名风控专员 · 裁剪菜单）' },
+] as const
+
 export function ProfileDropdown() {
   const navigate = useNavigate()
-  const currentUser = useMockStore((s) => s.currentUser)
-  const logout = useMockStore((s) => s.logout)
+  const session = useAdminSession()
   const setConfigDrawerOpen = useUiPrefsStore((s) => s.setConfigDrawerOpen)
   const [accountOpen, setAccountOpen] = useState(false)
 
-  const initial = (currentUser.name || '林').slice(0, 1).toUpperCase()
+  const initial = (session.username || 'A').slice(0, 1).toUpperCase()
+  const primaryRoleName = session.roles[0]?.name || '管理员'
 
   return (
     <>
@@ -43,26 +50,26 @@ export function ProfileDropdown() {
         <DropdownMenuTrigger asChild>
           <button
             type='button'
-            aria-label='当前登录账号'
+            aria-label='当前登录管理员'
             className='group/user -me-1 inline-flex h-9 items-center gap-2 rounded-[8px] ps-1.5 pe-2 transition-[background-color,transform] duration-150 outline-none hover:bg-[var(--surface-hover)] focus-visible:ring-2 focus-visible:ring-[var(--ring)] active:scale-[0.98] data-[state=open]:bg-[var(--surface-hover)]'
           >
-            <span className='relative grid size-7 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+            <span className='relative grid size-7 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] font-mono text-xs font-medium text-primary'>
               <span>{initial}</span>
               <i
                 aria-hidden='true'
                 className='absolute -end-px -bottom-px size-2 rounded-full border-[1.5px] border-[var(--surface)] bg-[var(--success)]'
               />
             </span>
-            <span className='hidden max-w-[112px] truncate text-[13px] leading-5 text-foreground sm:inline'>
-              {currentUser.name}
+            <span className='hidden max-w-[116px] truncate text-[13px] leading-5 text-foreground sm:inline'>
+              {session.username}
             </span>
             <ChevronDown className='hidden size-3.5 text-[var(--foreground-muted)] transition-transform duration-150 group-hover/user:text-[var(--foreground-secondary)] group-data-[state=open]/user:rotate-180 group-data-[state=open]/user:text-foreground sm:inline-block' />
           </button>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent className='w-[236px]' align='end'>
+        <DropdownMenuContent className='w-[252px]' align='end'>
           <div className='mb-1 flex items-center gap-2.5 border-b border-[var(--row-border)] px-2.5 pt-2 pb-2.5'>
-            <span className='relative grid size-7 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+            <span className='relative grid size-7 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] font-mono text-xs font-medium text-primary'>
               <span>{initial}</span>
               <i
                 aria-hidden='true'
@@ -71,25 +78,25 @@ export function ProfileDropdown() {
             </span>
             <div className='min-w-0 flex-1'>
               <div className='flex items-center gap-1.5'>
-                <span className='truncate text-[13px] font-medium text-[var(--foreground-strong)]'>
-                  {currentUser.name}
+                <span className='truncate font-mono text-[13px] font-medium text-[var(--foreground-strong)]'>
+                  {session.username}
                 </span>
                 <Badge
                   variant='primary'
                   className='h-[18px] px-1.5 text-[11px]'
                 >
-                  {currentUser.role}
+                  {primaryRoleName}
                 </Badge>
               </div>
-              <div className='truncate font-mono text-xs text-[var(--foreground-muted)]'>
-                {currentUser.account}
+              <div className='truncate font-mono text-xs text-[var(--foreground-muted)] tabular-nums'>
+                Realm: {session.realm} · ID #{session.id}
               </div>
             </div>
           </div>
 
           <DropdownMenuItem onClick={() => setAccountOpen(true)}>
             <User className='size-[15px]' />
-            账号与会话安全
+            会话身份与权限明细
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setConfigDrawerOpen(true)}>
             <Settings className='size-[15px]' />
@@ -98,21 +105,34 @@ export function ProfileDropdown() {
           <DropdownMenuItem asChild>
             <Link to='/design-system'>
               <BookOpen className='size-[15px]' />
-              量化令牌与组件规范
+              量化令牌与组件规范画廊
             </Link>
           </DropdownMenuItem>
+
           <DropdownMenuSeparator />
-          <DropdownMenuItem asChild>
-            <Link to='/sign-in'>
-              <KeyRound className='size-[15px]' />
-              独立双因素后台登录页
-            </Link>
-          </DropdownMenuItem>
+          <DropdownMenuLabel className='text-[11px] text-[var(--foreground-muted)]'>
+            RBAC 视角快速切换预览
+          </DropdownMenuLabel>
+          {DEMO_RBAC_ACCOUNTS.map((acc) => (
+            <DropdownMenuItem
+              key={acc.username}
+              onClick={() => {
+                authAdminService.switchDemoAdmin(acc.username)
+                appMessage.success(`已切换为 ${acc.label} 权限视角`)
+              }}
+              className='text-xs'
+            >
+              <Shield className='size-3.5 text-[var(--foreground-tertiary)]' />
+              <span className='truncate'>{acc.label}</span>
+            </DropdownMenuItem>
+          ))}
+
+          <DropdownMenuSeparator />
           <DropdownMenuItem
             variant='destructive'
             onClick={() => {
-              logout()
-              appMessage.info('已安全退出当前会话')
+              authAdminService.logout()
+              appMessage.info('已安全退出当前后台会话')
               void navigate({ to: '/sign-in' })
             }}
           >
@@ -125,58 +145,64 @@ export function ProfileDropdown() {
       <Dialog open={accountOpen} onOpenChange={setAccountOpen}>
         <DialogContent size='sm'>
           <DialogHeader>
-            <DialogTitle>当前登录账号与会话安全</DialogTitle>
+            <DialogTitle>当前管理员会话与 RBAC 权限域</DialogTitle>
           </DialogHeader>
           <dl className='grid grid-cols-1 gap-x-6 gap-y-4 pt-1 text-sm sm:grid-cols-2'>
             <div>
               <dt className='text-xs text-[var(--foreground-tertiary)]'>
-                当前显示名
+                登录用户名
               </dt>
-              <dd className='mt-0.5 font-medium text-[var(--foreground-strong)]'>
-                {currentUser.name}
+              <dd className='mt-0.5 font-mono font-medium text-[var(--foreground-strong)]'>
+                {session.username}
               </dd>
             </div>
             <div>
               <dt className='text-xs text-[var(--foreground-tertiary)]'>
-                登录凭据
+                绑定手机号
               </dt>
-              <dd className='mt-0.5 font-mono text-foreground'>
-                {currentUser.account}
+              <dd className='mt-0.5 font-mono text-foreground tabular-nums'>
+                {session.phone || '未绑定'}
               </dd>
             </div>
             <div>
               <dt className='text-xs text-[var(--foreground-tertiary)]'>
-                角色与认证域
+                角色与隔离域
               </dt>
-              <dd className='mt-0.5 flex items-center gap-2'>
-                <Badge variant='primary'>{currentUser.role}</Badge>
+              <dd className='mt-0.5 flex flex-wrap items-center gap-1.5'>
+                {session.roles.map((r) => (
+                  <Badge key={r.id} variant='primary'>
+                    {r.name}
+                  </Badge>
+                ))}
                 <span className='font-mono text-xs text-[var(--foreground-tertiary)]'>
-                  Realm: {currentUser.realm}
+                  Realm: {session.realm}
                 </span>
               </dd>
             </div>
             <div>
               <dt className='text-xs text-[var(--foreground-tertiary)]'>
-                会话保护
+                生效权限节点数
               </dt>
-              <dd className='mt-0.5 text-[var(--success-fg)]'>
-                JWT + 双因素已验证
+              <dd className='mt-0.5 font-mono text-foreground tabular-nums'>
+                {session.isSuperAdmin || session.permissions.includes('*')
+                  ? '*（超级管理员全量授权）'
+                  : `${session.permissions.length} 项细粒度权限码`}
               </dd>
             </div>
             <div>
               <dt className='text-xs text-[var(--foreground-tertiary)]'>
-                本次登录 IP
+                最近登录时间
               </dt>
               <dd className='mt-0.5 font-mono text-foreground tabular-nums'>
-                115.236.182.42（杭州）
+                {session.lastLoginAt || '-'}
               </dd>
             </div>
             <div>
               <dt className='text-xs text-[var(--foreground-tertiary)]'>
-                令牌有效期
+                最近登录 IP
               </dt>
               <dd className='mt-0.5 font-mono text-foreground tabular-nums'>
-                剩余 7h 42m
+                {session.lastLoginIp || '-'}
               </dd>
             </div>
           </dl>
@@ -188,17 +214,6 @@ export function ProfileDropdown() {
               onClick={() => setAccountOpen(false)}
             >
               关闭
-            </Button>
-            <Button
-              type='button'
-              size='sm'
-              onClick={() => {
-                setAccountOpen(false)
-                void navigate({ to: '/sign-in' })
-              }}
-            >
-              <KeyRound className='size-3.5' />
-              切换账号 / 预览登录页
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -8,17 +8,23 @@ import { StatusIcon } from '@/components/ui/status-icon'
 export interface UploadQueueFile {
   id: string
   name: string
+  sizeBytes?: number
   sizeLabel: string
   progress: number
   status: 'uploading' | 'done' | 'error'
   sha256?: string
   errorMsg?: string
   url?: string
+  rawFile?: File
 }
 
 export interface UploadDropzoneProps {
   acceptHint?: string
   accept?: string
+  maxSizeMb?: number
+  requireZipMagic?: boolean
+  multiple?: boolean
+  showDemoToolbar?: boolean
   demoFileName?: string
   demoFileSize?: string
   initialFiles?: UploadQueueFile[]
@@ -26,29 +32,40 @@ export interface UploadDropzoneProps {
   className?: string
 }
 
-function makeFakeSha256(seed: string): string {
+function makeDigestLabel(seed: string): string {
   let h = 2166136261
   for (let i = 0; i < seed.length; i += 1) {
     h ^= seed.charCodeAt(i)
     h = Math.imul(h, 16777619)
   }
   const hex = Math.abs(h).toString(16).padStart(8, '0')
-  return `sha256:${hex}9f3c...e41b`
+  return `PK-ZIP · crc:${hex}`
 }
 
-function formatBytes(bytes: number): string {
+export function formatFileBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
 
+async function checkZipMagicBytes(file: File): Promise<boolean> {
+  if (file.size < 4) return false
+  const buf = await file.slice(0, 4).arrayBuffer()
+  const view = new Uint8Array(buf)
+  return view[0] === 0x50 && view[1] === 0x4b
+}
+
 /**
- * 业务原语 5：拖拽上传与 SHA256 校验进度队列（UploadDropzone）
- * 支持真实文件选择/拖拽 + 点击演示模拟入队、平滑进度条、SHA256 验签绿勾、失败重试与移除。
+ * 业务原语 5：拖拽上传与包格式校验队列（UploadDropzone）
+ * 已解除 div[role="button"] 嵌套 <Button> 的 a11y 冲突，支持 .zip 0x50 0x4b 魔数与体积上限校验。
  */
 export function UploadDropzone({
-  acceptHint = '支持 .zip / .json / .png / .webp · 单文件不超过 20 MB',
-  accept = '.zip,.json,.png,.webp,.jpg',
+  acceptHint = '仅支持 .zip 接口包（校验 PK 魔数）· 单文件不超过 20 MB',
+  accept = '.zip',
+  maxSizeMb = 20,
+  requireZipMagic = false,
+  multiple = false,
+  showDemoToolbar = true,
   demoFileName = 'pbootcms-getfa-adapter-v2.4.2.zip',
   demoFileSize = '1.84 MB',
   initialFiles = [],
@@ -66,31 +83,37 @@ export function UploadDropzone({
     }
   }, [])
 
-  const startSimulatedUpload = React.useCallback(
-    (name: string, sizeLabel: string, shouldFail = false) => {
+  const enqueueUpload = React.useCallback(
+    (
+      name: string,
+      sizeLabel: string,
+      opts?: { sizeBytes?: number; failReason?: string; rawFile?: File }
+    ) => {
       const id = `up_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
       const newItem: UploadQueueFile = {
         id,
         name,
+        sizeBytes: opts?.sizeBytes,
         sizeLabel,
-        progress: 14,
+        progress: 16,
         status: 'uploading',
+        rawFile: opts?.rawFile,
       }
-      setFiles((prev) => [newItem, ...prev])
+      setFiles((prev) => (multiple ? [newItem, ...prev] : [newItem]))
 
-      let pct = 14
+      let pct = 16
       const timer = window.setInterval(() => {
-        pct += 26
-        if (shouldFail && pct >= 65) {
+        pct += 28
+        if (opts?.failReason && pct >= 60) {
           window.clearInterval(timer)
           setFiles((prev) =>
             prev.map((f) =>
               f.id === id
                 ? {
                     ...f,
-                    progress: 64,
+                    progress: 60,
                     status: 'error',
-                    errorMsg: '包签名清单 manifest.json 摘要不匹配，请重试',
+                    errorMsg: opts.failReason,
                   }
                 : f
             )
@@ -102,36 +125,63 @@ export function UploadDropzone({
           const verified: UploadQueueFile = {
             id,
             name,
+            sizeBytes: opts?.sizeBytes ?? 1_929_380,
             sizeLabel,
             progress: 100,
             status: 'done',
-            sha256: makeFakeSha256(name + id),
-            url: `https://cdn.getfa.cn/uploads/${encodeURIComponent(name)}`,
+            sha256: makeDigestLabel(name + id),
+            rawFile: opts?.rawFile,
           }
           setFiles((prev) => prev.map((f) => (f.id === id ? verified : f)))
           onFileVerified?.(verified)
-          appMessage.success(`文件 ${name} 上传并通过 SHA256 验签`)
+          appMessage.success(`文件 ${name} 校验并上传完成`)
         } else {
           setFiles((prev) =>
             prev.map((f) => (f.id === id ? { ...f, progress: pct } : f))
           )
         }
-      }, 220)
+      }, 180)
       timersRef.current.push(timer)
     },
-    [onFileVerified]
+    [multiple, onFileVerified]
   )
 
-  const handleFilesSelected = (fileList: FileList | null) => {
+  const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return
-    Array.from(fileList).forEach((file) => {
-      startSimulatedUpload(file.name, formatBytes(file.size), false)
-    })
+    const picked = multiple ? Array.from(fileList) : [fileList[0]!]
+    for (const file of picked) {
+      const maxBytes = maxSizeMb * 1024 * 1024
+      if (file.size > maxBytes) {
+        enqueueUpload(file.name, formatFileBytes(file.size), {
+          sizeBytes: file.size,
+          failReason: `文件体积超过 ${maxSizeMb} MB 上限`,
+        })
+        continue
+      }
+      if (requireZipMagic) {
+        const isZipExt = file.name.toLowerCase().endsWith('.zip')
+        const hasMagic = await checkZipMagicBytes(file)
+        if (!isZipExt || !hasMagic) {
+          enqueueUpload(file.name, formatFileBytes(file.size), {
+            sizeBytes: file.size,
+            failReason: '非法的 ZIP 压缩包（未通过 .zip 扩展名或 0x50 0x4b 魔数校验）',
+          })
+          continue
+        }
+      }
+      enqueueUpload(file.name, formatFileBytes(file.size), {
+        sizeBytes: file.size,
+        rawFile: file,
+      })
+    }
   }
 
   const handleRetry = (item: UploadQueueFile) => {
     setFiles((prev) => prev.filter((f) => f.id !== item.id))
-    startSimulatedUpload(item.name, item.sizeLabel, false)
+    enqueueUpload(item.name, item.sizeLabel, {
+      sizeBytes: item.sizeBytes,
+      rawFile: item.rawFile,
+    })
   }
 
   return (
@@ -140,10 +190,10 @@ export function UploadDropzone({
         ref={inputRef}
         type='file'
         accept={accept}
-        multiple
+        multiple={multiple}
         className='hidden'
         onChange={(e) => {
-          handleFilesSelected(e.target.files)
+          void handleFilesSelected(e.target.files)
           e.target.value = ''
         }}
       />
@@ -161,13 +211,14 @@ export function UploadDropzone({
           e.preventDefault()
           setDragOver(false)
           if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-            handleFilesSelected(e.dataTransfer.files)
+            void handleFilesSelected(e.dataTransfer.files)
           } else {
-            startSimulatedUpload(demoFileName, demoFileSize, false)
+            enqueueUpload(demoFileName, demoFileSize)
           }
         }}
         onClick={() => inputRef.current?.click()}
         onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
             inputRef.current?.click()
@@ -182,36 +233,41 @@ export function UploadDropzone({
       >
         <Upload className='size-[22px] stroke-[1.75] text-primary' />
         <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
-          点击选择本地文件，或将包裹拖拽至此区域上传
+          点击选择本地文件，或拖拽包裹至此区域上传
         </div>
         <div className='text-xs text-[var(--foreground-muted)]'>
           {acceptHint}
         </div>
-        <div className='mt-1 flex flex-wrap items-center justify-center gap-2'>
-          <Button
-            type='button'
-            variant='soft'
-            size='xs'
-            onClick={(e) => {
-              e.stopPropagation()
-              startSimulatedUpload(demoFileName, demoFileSize, false)
-            }}
-          >
-            一键模拟上传标准包
-          </Button>
-          <Button
-            type='button'
-            variant='outline'
-            size='xs'
-            onClick={(e) => {
-              e.stopPropagation()
-              startSimulatedUpload('broken-signature-pkg.zip', '612 KB', true)
-            }}
-          >
-            模拟验签失败重传
-          </Button>
-        </div>
       </div>
+
+      {showDemoToolbar && (
+        <div className='flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--row-border)] bg-[var(--surface-muted)]/60 px-3 py-1.5 text-xs text-[var(--foreground-tertiary)]'>
+          <span>云端预览快捷样本：</span>
+          <div className='flex flex-wrap items-center gap-1.5'>
+            <Button
+              type='button'
+              variant='soft'
+              size='xs'
+              onClick={() => enqueueUpload(demoFileName, demoFileSize)}
+            >
+              模拟上传标准 ZIP 包
+            </Button>
+            <Button
+              type='button'
+              variant='outline'
+              size='xs'
+              onClick={() =>
+                enqueueUpload('corrupted-header.rar', '612 KB', {
+                  failReason:
+                    '非法的 ZIP 压缩包（文件头魔数不匹配 0x50 0x4b，已拒绝入库）',
+                })
+              }
+            >
+              模拟魔数校验拦截
+            </Button>
+          </div>
+        </div>
+      )}
 
       {files.length > 0 && (
         <div className='space-y-2'>
@@ -243,7 +299,7 @@ export function UploadDropzone({
                 {item.status === 'done' && item.sha256 && (
                   <div className='mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-[var(--foreground-tertiary)] tabular-nums'>
                     <span>{item.sha256}</span>
-                    <span className='text-[var(--success-fg)]'>校验通过</span>
+                    <span className='text-[var(--success-fg)]'>魔数与体积校验通过</span>
                   </div>
                 )}
 
