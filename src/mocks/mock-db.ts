@@ -1,6 +1,64 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { TrackerSlot } from '@/components/telemetry'
+import {
+  type AdminAccountItem,
+  type BodyInstructionItem,
+  buildInitialAdmins,
+  buildInitialBodyInstructions,
+  buildInitialCmsAdapters,
+  buildInitialCommercialPlans,
+  buildInitialComputeLedger,
+  buildInitialDrilldownArticles,
+  buildInitialGlobalStorage,
+  buildInitialHotspotLogs,
+  buildInitialHotspotSources,
+  buildInitialIndustryTemplates,
+  buildInitialInstructionCategories,
+  buildInitialMenuTree,
+  buildInitialModelCallLogs,
+  buildInitialOperationLogs,
+  buildInitialPlatformAccounts,
+  buildInitialPluginCategories,
+  buildInitialPluginGrants,
+  buildInitialPlugins,
+  buildInitialProducts,
+  buildInitialRoles,
+  buildInitialRoutingPools,
+  buildInitialSelfMediaTasks,
+  buildInitialSharedCredentials,
+  buildInitialTitleInstructions,
+  buildInitialWebsiteBatches,
+  CLIENT_WORKBENCH_MENUS,
+  type CmsVendorAdapterItem,
+  type CommercialPlanItem,
+  type GlobalComputeLedgerItem,
+  type GlobalStorageDetailState,
+  type HotspotCrawlLog,
+  type HotspotGlobalConfig,
+  type HotspotSourceItem,
+  type IndustryLexiconTemplate,
+  type InstructionCategoryItem,
+  type ModelBillingRateConfig,
+  type ModelCallLogItem,
+  type ModelRoutingPool,
+  type OperationLogItem,
+  type PlatformBoundAccountItem,
+  type PluginCategoryItem,
+  type PluginSkillItem,
+  type ProductItem,
+  type RoleItem,
+  type SelfMediaTaskItem,
+  type SharedModelCredential,
+  type SystemMenuNode,
+  type TaskRunStatus,
+  type TenantPluginGrant,
+  type TitleInstructionItem,
+  type WebsiteBatchItem,
+  type DrilldownArticleItem,
+} from './mock-entities'
+
+export * from './mock-entities'
 
 export type ClientState = 'active' | 'expiring' | 'trial' | 'disabled'
 export type PlanCode = 'flagship' | 'pro' | 'basic' | 'trial'
@@ -100,6 +158,16 @@ export interface BoundMediaAccount {
   valid: boolean
 }
 
+export interface CustomerEntitlementOverride {
+  siteLimitOverride: number | null
+  dailyPublishOverride: number | null
+  allowWebPublish: boolean
+  allowDesktopPublish: boolean
+  allowCustomModel: boolean
+  allowCustomStorage: boolean
+  enabledModules: string[]
+}
+
 export interface MockCustomer {
   id: string
   name: string
@@ -117,9 +185,13 @@ export interface MockCustomer {
   kbUsedGb: number
   kbLimitGb: number
   credits: number
+  frozenCredits: number
+  creditsConsumed: number
+  kycStatus: 'verified' | 'pending' | 'rejected' | 'unverified'
   paid: boolean
   expire: string
   active: string
+  entitlements: CustomerEntitlementOverride
   platformLimits: Record<string, number>
   boundAccounts: BoundMediaAccount[]
   ledger: CustomerLedgerEntry[]
@@ -150,11 +222,12 @@ export interface KycApprovalItem {
   id: string
   name: string
   type: '企业' | '个人'
+  industry?: string
   person: string
   tenantId: string
   maskedDocNo: string
   wait: string
-  status: 'pending' | 'approved' | 'rejected'
+  status: 'pending' | 'approved' | 'rejected' | 'returned'
   doneAt?: string
   rejectReasons?: string[]
   rejectNote?: string
@@ -245,6 +318,15 @@ function buildInitialCustomers(): MockCustomer[] {
     )
     const paid = plan.code !== 'trial' && i % 6 !== 5
     const credits = paid ? Math.round(1800 + rand() * 420000) : 2000
+    const creditsConsumed = paid ? Math.round(8400 + rand() * 195000) : 0
+    const frozenCredits = state === 'active' && paid ? (i % 3) * 160 : 0
+    const kycStatus: MockCustomer['kycStatus'] =
+      i === 0 || i === 1 || i === 2 || i === 3
+        ? 'pending'
+        : paid
+          ? 'verified'
+          : 'unverified'
+    const allModules = CLIENT_WORKBENCH_MENUS.flatMap((g) => [...g.items])
     const baseName = NAMES[i % NAMES.length]!
     const fullName =
       baseName +
@@ -268,6 +350,9 @@ function buildInitialCustomers(): MockCustomer[] {
       kbUsedGb: 6.4,
       kbLimitGb: 10,
       credits,
+      frozenCredits,
+      creditsConsumed,
+      kycStatus,
       paid,
       expire: `2027-${String(1 + (i % 12)).padStart(2, '0')}-${String(
         3 + (i % 25)
@@ -275,6 +360,16 @@ function buildInitialCustomers(): MockCustomer[] {
       active: ['刚刚', '5 分钟前', '28 分钟前', '今天 09:15', '昨天', '3 天前'][
         i % 6
       ]!,
+      entitlements: {
+        siteLimitOverride: null,
+        dailyPublishOverride: null,
+        allowWebPublish: true,
+        allowDesktopPublish: plan.code !== 'basic' && plan.code !== 'trial',
+        allowCustomModel: plan.code === 'flagship',
+        allowCustomStorage: plan.code === 'flagship',
+        enabledModules:
+          plan.code === 'trial' ? allModules.slice(0, 6) : allModules,
+      },
       platformLimits: {
         baijiahao: Math.min(15, plan.mediaLimit),
         wechat_mp: Math.min(8, plan.mediaLimit),
@@ -550,12 +645,40 @@ function buildInitialApprovals(): KycApprovalItem[] {
       id: 'KYC-20261231-024',
       name: '厦门海峡物流有限公司',
       type: '企业',
+      industry: '跨境电商',
       person: '林海峡',
       tenantId: 'C20296',
       maskedDocNo: '91350200MA34••••9M',
       wait: '40 分钟',
       status: 'pending',
       risk: [{ level: 'ok', text: '企业名称与执照 OCR 一致' }],
+    },
+    {
+      id: 'KYC-20261230-021',
+      name: '上海序列网络科技有限公司',
+      type: '企业',
+      industry: '智能制造',
+      person: '顾序列',
+      tenantId: 'C20261',
+      maskedDocNo: '91310115MA1K••••5Q',
+      wait: '已完结',
+      status: 'approved',
+      doneAt: '2026-12-30 16:40',
+      risk: [{ level: 'ok', text: '企业三要素核验一致，电子公章验真通过' }],
+    },
+    {
+      id: 'KYC-20261229-018',
+      name: '广州南方美业生物有限公司',
+      type: '企业',
+      industry: '美妆个护',
+      person: '周南',
+      tenantId: 'C20268',
+      maskedDocNo: '91440111MA59••••7W',
+      wait: '已退回',
+      status: 'returned',
+      doneAt: '2026-12-29 11:15',
+      rejectNote: '营业执照副本未加盖最新年度鲜章，已退回请补充原件扫描件',
+      risk: [{ level: 'warn', text: '复印件无鲜章，已退回客户重提' }],
     },
   ]
 }
@@ -625,8 +748,38 @@ export interface PreviewMockState {
   promptConfig: PromptInstructionConfig
   storageConfig: StorageConfigState
 
+  // Draft 3.8 全量 26 路由新增业务状态
+  products: ProductItem[]
+  commercialPlans: CommercialPlanItem[]
+  plugins: PluginSkillItem[]
+  pluginCategories: PluginCategoryItem[]
+  pluginGrants: TenantPluginGrant[]
+  hotspotSources: HotspotSourceItem[]
+  hotspotConfig: HotspotGlobalConfig
+  hotspotLogs: HotspotCrawlLog[]
+  selfMediaTasks: SelfMediaTaskItem[]
+  websiteBatches: WebsiteBatchItem[]
+  platformAccounts: PlatformBoundAccountItem[]
+  drilldownArticles: DrilldownArticleItem[]
+  routingPools: ModelRoutingPool[]
+  sharedCredentials: SharedModelCredential[]
+  billingRateConfig: ModelBillingRateConfig
+  modelCallLogs: ModelCallLogItem[]
+  industryTemplates: IndustryLexiconTemplate[]
+  instructionCategories: InstructionCategoryItem[]
+  titleInstructions: TitleInstructionItem[]
+  bodyInstructions: BodyInstructionItem[]
+  globalStorage: GlobalStorageDetailState
+  computeLedger: GlobalComputeLedgerItem[]
+  admins: AdminAccountItem[]
+  roles: RoleItem[]
+  menuTree: SystemMenuNode[]
+  cmsAdapters: CmsVendorAdapterItem[]
+  operationLogs: OperationLogItem[]
+
   setCurrentUser: (user: Partial<CurrentSessionUser>) => void
   logout: () => void
+  appendOperationLog: (entry: Omit<OperationLogItem, 'id' | 'time' | 'operator' | 'role'>) => void
 
   createCustomer: (payload: {
     name: string
@@ -635,6 +788,14 @@ export interface PreviewMockState {
     planCode: PlanCode
     address?: string
   }) => void
+  updateCustomerProfile: (
+    id: string,
+    patch: Partial<Pick<MockCustomer, 'name' | 'industry' | 'address'>>
+  ) => void
+  updateCustomerEntitlements: (
+    id: string,
+    patch: Partial<CustomerEntitlementOverride>
+  ) => void
   applyCustomerPlan: (id: string, planCode: PlanCode) => void
   renewCustomerYear: (id: string) => string
   adjustCustomerCredits: (
@@ -655,6 +816,41 @@ export interface PreviewMockState {
     limits: Record<string, number>
   ) => void
 
+  // 产品与套餐
+  upsertProduct: (item: Partial<ProductItem> & { name: string; code: string }) => void
+  toggleProduct: (id: string) => void
+  deleteProduct: (id: string) => boolean
+  upsertCommercialPlan: (plan: CommercialPlanItem) => void
+  toggleCommercialPlan: (id: string) => void
+
+  // 实名认证
+  approveKyc: (id: string) => void
+  rejectKyc: (id: string, reasons: string[], note: string) => void
+  returnKycForResubmit: (id: string, note: string) => void
+
+  // 插件与热点雷达
+  upsertPlugin: (item: PluginSkillItem) => void
+  togglePlugin: (id: string) => void
+  upsertPluginCategory: (cat: Partial<PluginCategoryItem> & { name: string; code: string }) => void
+  grantTenantPlugin: (payload: {
+    customerId: string
+    pluginCode: string
+    days: number
+  }) => void
+  revokeTenantPlugin: (grantId: string) => void
+  upsertHotspotSource: (src: HotspotSourceItem) => void
+  toggleHotspotSource: (id: string) => void
+  updateHotspotConfig: (patch: Partial<HotspotGlobalConfig>) => void
+  triggerHotspotCrawlBatch: (sourceName?: string) => void
+
+  // 文章任务与运营统计
+  setSelfMediaTaskStatus: (id: string, status: TaskRunStatus) => void
+  setWebsiteBatchStatus: (id: string, status: TaskRunStatus) => void
+  updatePlatformAccountLimit: (id: string, dailyLimit: number) => void
+  togglePlatformAccount: (id: string) => void
+  replayFailedArticles: (articleIds: string[]) => number
+
+  // 大模型 4 维治理
   toggleChannel: (id: string) => void
   updateChannelConfig: (
     id: string,
@@ -668,14 +864,67 @@ export interface PreviewMockState {
     rpm: number
     apiKeyRaw: string
   }) => void
+  updateRoutingPool: (pool: ModelRoutingPool) => void
+  updateBillingRateConfig: (cfg: ModelBillingRateConfig) => void
 
-  approveKyc: (id: string) => void
-  rejectKyc: (id: string, reasons: string[], note: string) => void
+  // 系统内容与资源配置
+  upsertIndustryTemplate: (tpl: IndustryLexiconTemplate) => void
+  upsertInstructionCategory: (cat: Partial<InstructionCategoryItem> & { name: string }) => void
+  deleteInstructionCategory: (id: string) => void
+  upsertTitleInstruction: (item: Partial<TitleInstructionItem> & { name: string; promptTemplate: string }) => void
+  upsertBodyInstruction: (item: BodyInstructionItem) => void
+  saveGlobalStorage: (patch: Partial<GlobalStorageDetailState>) => void
+
+  // 超管与 IAM 治理
+  upsertAdminAccount: (adm: Partial<AdminAccountItem> & { username: string; displayName: string }) => void
+  toggleAdminStatus: (id: string) => void
+  saveAdminPermissions: (
+    id: string,
+    permMode: 'follow_role' | 'custom_override',
+    overridePerms: string[]
+  ) => void
+  upsertRole: (role: Partial<RoleItem> & { name: string; code: string }) => void
+  upsertMenuNode: (node: {
+    id?: string
+    parentId: string | null
+    title: string
+    type: 1 | 2 | 3
+    routePath?: string
+    permission?: string
+    sort: number
+  }) => void
+  updateCmsVendorSort: (id: string, sort: number) => void
+  toggleCmsVersionPublish: (vendorId: string, versionId: string) => void
+  addCmsPackageVersion: (
+    vendorId: string,
+    pkg: { version: string; compatRange: string; sha256: string; sizeLabel: string }
+  ) => void
 
   retryDashTask: (id: string) => void
   savePromptConfig: (cfg: PromptInstructionConfig) => void
   saveStorageConfig: (cfg: StorageConfigState) => void
   resetAllMockData: () => void
+}
+
+function nowStamp(): string {
+  const d = new Date()
+  const hh = String(d.getHours()).padStart(2, '0')
+  const mm = String(d.getMinutes()).padStart(2, '0')
+  const ss = String(d.getSeconds()).padStart(2, '0')
+  return `2027-01-02 ${hh}:${mm}:${ss}`
+}
+
+function makeOpLog(
+  user: CurrentSessionUser,
+  entry: Omit<OperationLogItem, 'id' | 'time' | 'operator' | 'role'>
+): OperationLogItem {
+  return {
+    id: `opl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    time: nowStamp(),
+    operator: user.name,
+    role: user.role,
+    ...entry,
+  }
 }
 
 export const useMockStore = create<PreviewMockState>()(
@@ -692,6 +941,43 @@ export const useMockStore = create<PreviewMockState>()(
       channels: buildInitialChannels(),
       approvals: buildInitialApprovals(),
       dashTasks: buildInitialDashTasks(),
+      products: buildInitialProducts(),
+      commercialPlans: buildInitialCommercialPlans(),
+      plugins: buildInitialPlugins(),
+      pluginCategories: buildInitialPluginCategories(),
+      pluginGrants: buildInitialPluginGrants(),
+      hotspotSources: buildInitialHotspotSources(),
+      hotspotConfig: {
+        blacklistWords: ['博彩', '虚拟币代投', '刷单兼职', '医疗包治'],
+        cooldownSec: 1800,
+        summaryPoolId: 'pool_hotspot',
+        autoDedupe: true,
+      },
+      hotspotLogs: buildInitialHotspotLogs(),
+      selfMediaTasks: buildInitialSelfMediaTasks(),
+      websiteBatches: buildInitialWebsiteBatches(),
+      platformAccounts: buildInitialPlatformAccounts(),
+      drilldownArticles: buildInitialDrilldownArticles(),
+      routingPools: buildInitialRoutingPools(),
+      sharedCredentials: buildInitialSharedCredentials(),
+      billingRateConfig: {
+        creditsPerRmb: 1000,
+        multiplier: 1.25,
+        preFreezeCredits: 40,
+        minFloorCredits: 5,
+      },
+      modelCallLogs: buildInitialModelCallLogs(),
+      industryTemplates: buildInitialIndustryTemplates(),
+      instructionCategories: buildInitialInstructionCategories(),
+      titleInstructions: buildInitialTitleInstructions(),
+      bodyInstructions: buildInitialBodyInstructions(),
+      globalStorage: buildInitialGlobalStorage(),
+      computeLedger: buildInitialComputeLedger(),
+      admins: buildInitialAdmins(),
+      roles: buildInitialRoles(),
+      menuTree: buildInitialMenuTree(),
+      cmsAdapters: buildInitialCmsAdapters(),
+      operationLogs: buildInitialOperationLogs(),
       promptConfig: {
         industry: '智能制造',
         titleTemplate: '{年份}{地区}{核心词}{疑问后缀}',
@@ -718,6 +1004,11 @@ export const useMockStore = create<PreviewMockState>()(
           currentUser: { ...s.currentUser, ...patch },
         })),
       logout: () => set({ isLoggedIn: false }),
+
+      appendOperationLog: (entry) =>
+        set((s) => ({
+          operationLogs: [makeOpLog(s.currentUser, entry), ...s.operationLogs],
+        })),
 
       createCustomer: (payload) =>
         set((s) => {
@@ -749,9 +1040,21 @@ export const useMockStore = create<PreviewMockState>()(
             kbUsedGb: 0,
             kbLimitGb: 10,
             credits: plan.includedCredits,
+            frozenCredits: 0,
+            creditsConsumed: 0,
+            kycStatus: 'unverified',
             paid: plan.code !== 'trial',
             expire: plan.code === 'trial' ? '2027-01-09' : '2028-01-02',
             active: '刚刚',
+            entitlements: {
+              siteLimitOverride: null,
+              dailyPublishOverride: null,
+              allowWebPublish: true,
+              allowDesktopPublish: plan.code !== 'basic' && plan.code !== 'trial',
+              allowCustomModel: plan.code === 'flagship',
+              allowCustomStorage: plan.code === 'flagship',
+              enabledModules: CLIENT_WORKBENCH_MENUS.flatMap((g) => [...g.items]),
+            },
             platformLimits: {
               baijiahao: Math.min(10, plan.mediaLimit),
               wechat_mp: Math.min(5, plan.mediaLimit),
@@ -781,8 +1084,81 @@ export const useMockStore = create<PreviewMockState>()(
               },
             ],
           }
-          return { customers: [newItem, ...s.customers] }
+          return {
+            customers: [newItem, ...s.customers],
+            computeLedger:
+              plan.includedCredits > 0
+                ? [
+                    {
+                      id: `cl_init_${Date.now()}`,
+                      ledgerNo: `LDG-20270102-${Math.floor(1000 + Math.random() * 9000)}`,
+                      customerId: id,
+                      customerName: newItem.name,
+                      type: '套餐赠送',
+                      scene: `新开户「${plan.name}」初始配额`,
+                      delta: plan.includedCredits,
+                      balanceAfter: plan.includedCredits,
+                      idempotencyKey: `idem_init_${id.toLowerCase()}`,
+                      remark: `${s.currentUser.name} 开户自动发放`,
+                      time: '刚刚',
+                    },
+                    ...s.computeLedger,
+                  ]
+                : s.computeLedger,
+            operationLogs: [
+              makeOpLog(s.currentUser, {
+                module: '客户管理',
+                action: `新建企业客户「${newItem.name}」（套餐：${plan.name}）`,
+                method: 'POST',
+                path: '/api/system/users',
+                httpStatus: 201,
+                durationMs: 34,
+                result: 'success',
+                trackId: `trk_usr_${id.toLowerCase()}`,
+                payloadJson: JSON.stringify(
+                  { id, name: newItem.name, planCode: plan.code, industry: newItem.industry },
+                  null,
+                  2
+                ),
+              }),
+              ...s.operationLogs,
+            ],
+          }
         }),
+
+      updateCustomerProfile: (id, patch) =>
+        set((s) => ({
+          customers: s.customers.map((c) =>
+            c.id === id ? { ...c, ...patch } : c
+          ),
+        })),
+
+      updateCustomerEntitlements: (id, patch) =>
+        set((s) => ({
+          customers: s.customers.map((c) =>
+            c.id === id
+              ? {
+                  ...c,
+                  siteLimit:
+                    typeof patch.siteLimitOverride === 'number'
+                      ? patch.siteLimitOverride
+                      : c.siteLimit,
+                  entitlements: { ...c.entitlements, ...patch },
+                  logs: [
+                    {
+                      id: `${id}-ent-${Date.now()}`,
+                      tone: 'primary',
+                      icon: 'edit',
+                      title: `${s.currentUser.name} 保存独立权益微调`,
+                      detail: '单租户特批配额与模块开关已实时下发',
+                      time: '刚刚',
+                    },
+                    ...c.logs,
+                  ],
+                }
+              : c
+          ),
+        })),
 
       applyCustomerPlan: (id, planCode) =>
         set((s) => {
@@ -849,41 +1225,79 @@ export const useMockStore = create<PreviewMockState>()(
       },
 
       adjustCustomerCredits: (id, delta, reason, remark, idemKey) =>
-        set((s) => ({
-          customers: s.customers.map((c) => {
-            if (c.id !== id) return c
-            const nextCredits = Math.max(0, c.credits + delta)
-            return {
-              ...c,
-              credits: nextCredits,
-              paid: true,
-              ledger: [
-                {
-                  id: `${id}-ld-${Date.now()}`,
-                  time: '刚刚',
-                  scene: `手工${delta > 0 ? '调增' : '调减'}（${reason}）`,
-                  delta,
-                  balanceAfter: nextCredits,
-                  idemKey,
-                },
-                ...c.ledger,
-              ],
-              logs: [
-                {
-                  id: `${id}-cr-${Date.now()}`,
-                  tone: 'success',
-                  icon: 'coins',
-                  title: `${s.currentUser.name} ${delta > 0 ? '调增' : '调减'}算力 ${
-                    delta > 0 ? '+' : ''
-                  }${delta.toLocaleString('zh-CN')} 点`,
-                  detail: `原因：${reason} · ${remark} · ${idemKey}`,
-                  time: '刚刚',
-                },
-                ...c.logs,
-              ],
-            }
-          }),
-        })),
+        set((s) => {
+          const target = s.customers.find((c) => c.id === id)
+          if (!target) return s
+          const nextCredits = Math.max(0, target.credits + delta)
+          const globalEntry: GlobalComputeLedgerItem = {
+            id: `cl_${Date.now()}`,
+            ledgerNo: `LDG-20270102-${Math.floor(1000 + Math.random() * 9000)}`,
+            customerId: target.id,
+            customerName: target.name,
+            type: delta >= 0 ? '手工调增' : '手工扣减',
+            scene: `手工${delta >= 0 ? '调增' : '扣减'}（${reason}）`,
+            delta,
+            balanceAfter: nextCredits,
+            idempotencyKey: idemKey,
+            remark: `${s.currentUser.name}：${remark || reason}`,
+            time: '刚刚',
+          }
+          return {
+            customers: s.customers.map((c) => {
+              if (c.id !== id) return c
+              return {
+                ...c,
+                credits: nextCredits,
+                paid: true,
+                ledger: [
+                  {
+                    id: `${id}-ld-${Date.now()}`,
+                    time: '刚刚',
+                    scene: `手工${delta > 0 ? '调增' : '调减'}（${reason}）`,
+                    delta,
+                    balanceAfter: nextCredits,
+                    idemKey,
+                  },
+                  ...c.ledger,
+                ],
+                logs: [
+                  {
+                    id: `${id}-cr-${Date.now()}`,
+                    tone: 'success',
+                    icon: 'coins',
+                    title: `${s.currentUser.name} ${delta > 0 ? '调增' : '调减'}算力 ${
+                      delta > 0 ? '+' : ''
+                    }${delta.toLocaleString('zh-CN')} 点`,
+                    detail: `原因：${reason} · ${remark} · ${idemKey}`,
+                    time: '刚刚',
+                  },
+                  ...c.logs,
+                ],
+              }
+            }),
+            computeLedger: [globalEntry, ...s.computeLedger],
+            operationLogs: [
+              makeOpLog(s.currentUser, {
+                module: '算力账本',
+                action: `手工${delta >= 0 ? '调增' : '扣减'}「${target.name}」算力 ${
+                  delta >= 0 ? '+' : ''
+                }${delta.toLocaleString('zh-CN')} 点`,
+                method: 'POST',
+                path: `/api/system/users/${id}/credits/adjust`,
+                httpStatus: 200,
+                durationMs: 32,
+                result: 'success',
+                trackId: `trk_cr_${idemKey.slice(-6)}`,
+                payloadJson: JSON.stringify(
+                  { customerId: id, delta, balanceAfter: nextCredits, reason, remark, idempotencyKey: idemKey },
+                  null,
+                  2
+                ),
+              }),
+              ...s.operationLogs,
+            ],
+          }
+        }),
 
       disableCustomers: (ids, reason) =>
         set((s) => ({
@@ -922,9 +1336,11 @@ export const useMockStore = create<PreviewMockState>()(
 
       deleteZeroLedgerCustomers: (ids) => {
         const picked = get().customers.filter((c) => ids.includes(c.id))
-        const guarded = picked.filter((c) => c.paid)
+        const guarded = picked.filter((c) => c.paid || c.creditsConsumed > 0)
         const removableIds = new Set(
-          picked.filter((c) => !c.paid).map((c) => c.id)
+          picked
+            .filter((c) => !c.paid && c.creditsConsumed <= 0)
+            .map((c) => c.id)
         )
         if (removableIds.size > 0) {
           set((s) => ({
@@ -993,24 +1409,625 @@ export const useMockStore = create<PreviewMockState>()(
         }),
 
       approveKyc: (id) =>
-        set((s) => ({
-          approvals: s.approvals.map((a) =>
-            a.id === id ? { ...a, status: 'approved', doneAt: '刚刚' } : a
-          ),
-        })),
+        set((s) => {
+          const target = s.approvals.find((a) => a.id === id)
+          return {
+            approvals: s.approvals.map((a) =>
+              a.id === id ? { ...a, status: 'approved', doneAt: '刚刚' } : a
+            ),
+            customers: target
+              ? s.customers.map((c) =>
+                  c.id === target.tenantId
+                    ? { ...c, kycStatus: 'verified' }
+                    : c
+                )
+              : s.customers,
+            operationLogs: target
+              ? [
+                  makeOpLog(s.currentUser, {
+                    module: '实名认证',
+                    action: `审核通过「${target.name}」实名认证申请（${id}）`,
+                    method: 'POST',
+                    path: `/api/system/authentications/${id}/approve`,
+                    httpStatus: 200,
+                    durationMs: 28,
+                    result: 'success',
+                    trackId: `trk_kyc_${id.slice(-4)}`,
+                    payloadJson: JSON.stringify(
+                      { kycId: id, tenantId: target.tenantId, status: 'approved' },
+                      null,
+                      2
+                    ),
+                  }),
+                  ...s.operationLogs,
+                ]
+              : s.operationLogs,
+          }
+        }),
 
       rejectKyc: (id, reasons, note) =>
+        set((s) => {
+          const target = s.approvals.find((a) => a.id === id)
+          return {
+            approvals: s.approvals.map((a) =>
+              a.id === id
+                ? {
+                    ...a,
+                    status: 'rejected',
+                    doneAt: '刚刚',
+                    rejectReasons: reasons,
+                    rejectNote: note,
+                  }
+                : a
+            ),
+            customers: target
+              ? s.customers.map((c) =>
+                  c.id === target.tenantId
+                    ? { ...c, kycStatus: 'rejected' }
+                    : c
+                )
+              : s.customers,
+            operationLogs: target
+              ? [
+                  makeOpLog(s.currentUser, {
+                    module: '实名认证',
+                    action: `驳回「${target.name}」实名申请（理由：${reasons.join('、')}）`,
+                    method: 'POST',
+                    path: `/api/system/authentications/${id}/reject`,
+                    httpStatus: 200,
+                    durationMs: 31,
+                    result: 'success',
+                    trackId: `trk_kyc_rj_${id.slice(-3)}`,
+                    payloadJson: JSON.stringify(
+                      { kycId: id, reasons, note },
+                      null,
+                      2
+                    ),
+                  }),
+                  ...s.operationLogs,
+                ]
+              : s.operationLogs,
+          }
+        }),
+
+      returnKycForResubmit: (id, note) =>
         set((s) => ({
           approvals: s.approvals.map((a) =>
             a.id === id
-              ? {
-                  ...a,
-                  status: 'rejected',
-                  doneAt: '刚刚',
-                  rejectReasons: reasons,
-                  rejectNote: note,
-                }
+              ? { ...a, status: 'returned', doneAt: '刚刚', rejectNote: note }
               : a
+          ),
+        })),
+
+      upsertProduct: (item) =>
+        set((s) => {
+          if (item.id) {
+            return {
+              products: s.products.map((p) =>
+                p.id === item.id ? { ...p, ...item, updatedAt: '刚刚' } : p
+              ),
+            }
+          }
+          const created: ProductItem = {
+            id: `prod_${Date.now()}`,
+            code: item.code,
+            name: item.name,
+            groupName: item.groupName || '增值产品线',
+            description: item.description || '',
+            totalPlans: 0,
+            enabledPlans: 0,
+            activeCustomers: 0,
+            sort: item.sort ?? (s.products.length + 1) * 10,
+            enabled: item.enabled ?? true,
+            updatedAt: '刚刚',
+          }
+          return { products: [...s.products, created] }
+        }),
+
+      toggleProduct: (id) =>
+        set((s) => ({
+          products: s.products.map((p) =>
+            p.id === id ? { ...p, enabled: !p.enabled, updatedAt: '刚刚' } : p
+          ),
+        })),
+
+      deleteProduct: (id) => {
+        const target = get().products.find((p) => p.id === id)
+        if (!target || target.activeCustomers > 0 || target.totalPlans > 0) {
+          return false
+        }
+        set((s) => ({ products: s.products.filter((p) => p.id !== id) }))
+        return true
+      },
+
+      upsertCommercialPlan: (plan) =>
+        set((s) => {
+          const exists = s.commercialPlans.some((p) => p.id === plan.id)
+          const nextPlans = exists
+            ? s.commercialPlans.map((p) => (p.id === plan.id ? plan : p))
+            : [...s.commercialPlans, plan]
+          return {
+            commercialPlans: nextPlans,
+            products: s.products.map((prod) => {
+              const children = nextPlans.filter((pl) => pl.productId === prod.id)
+              return {
+                ...prod,
+                totalPlans: children.length,
+                enabledPlans: children.filter((pl) => pl.enabled).length,
+              }
+            }),
+          }
+        }),
+
+      toggleCommercialPlan: (id) =>
+        set((s) => {
+          const nextPlans = s.commercialPlans.map((p) =>
+            p.id === id ? { ...p, enabled: !p.enabled } : p
+          )
+          return {
+            commercialPlans: nextPlans,
+            products: s.products.map((prod) => {
+              const children = nextPlans.filter((pl) => pl.productId === prod.id)
+              return {
+                ...prod,
+                enabledPlans: children.filter((pl) => pl.enabled).length,
+              }
+            }),
+          }
+        }),
+
+      upsertPlugin: (item) =>
+        set((s) => {
+          const exists = s.plugins.some((p) => p.id === item.id)
+          return {
+            plugins: exists
+              ? s.plugins.map((p) => (p.id === item.id ? item : p))
+              : [item, ...s.plugins],
+          }
+        }),
+
+      togglePlugin: (id) =>
+        set((s) => ({
+          plugins: s.plugins.map((p) =>
+            p.id === id ? { ...p, enabled: !p.enabled } : p
+          ),
+        })),
+
+      upsertPluginCategory: (cat) =>
+        set((s) => {
+          if (cat.id) {
+            return {
+              pluginCategories: s.pluginCategories.map((c) =>
+                c.id === cat.id ? { ...c, ...cat } : c
+              ),
+            }
+          }
+          return {
+            pluginCategories: [
+              ...s.pluginCategories,
+              {
+                id: `pcat_${Date.now()}`,
+                code: cat.code,
+                name: cat.name,
+                sort: cat.sort ?? (s.pluginCategories.length + 1) * 10,
+                pluginCount: 0,
+                enabled: true,
+              },
+            ],
+          }
+        }),
+
+      grantTenantPlugin: ({ customerId, pluginCode, days }) =>
+        set((s) => {
+          const cust = s.customers.find((c) => c.id === customerId)
+          const plg = s.plugins.find((p) => p.code === pluginCode)
+          if (!cust || !plg) return s
+          const exp = new Date(2027, 0, 2 + days)
+          const expStr = `${exp.getFullYear()}-${String(exp.getMonth() + 1).padStart(2, '0')}-${String(exp.getDate()).padStart(2, '0')}`
+          const newGrant: TenantPluginGrant = {
+            id: `gr_${Date.now()}`,
+            customerId: cust.id,
+            customerName: cust.name,
+            pluginCode: plg.code,
+            pluginName: plg.name,
+            source: '管理员特批',
+            status: 'active',
+            grantedAt: '2027-01-02',
+            expireAt: expStr,
+            operator: s.currentUser.name,
+          }
+          return {
+            pluginGrants: [newGrant, ...s.pluginGrants],
+            operationLogs: [
+              makeOpLog(s.currentUser, {
+                module: '插件中心',
+                action: `手工授权客户「${cust.name}」使用插件「${plg.name}」（${days} 天）`,
+                method: 'POST',
+                path: '/api/system/plugins/grants',
+                httpStatus: 201,
+                durationMs: 26,
+                result: 'success',
+                trackId: `trk_plg_${Date.now().toString(36).slice(-5)}`,
+                payloadJson: JSON.stringify({ customerId, pluginCode, days }, null, 2),
+              }),
+              ...s.operationLogs,
+            ],
+          }
+        }),
+
+      revokeTenantPlugin: (grantId) =>
+        set((s) => ({
+          pluginGrants: s.pluginGrants.map((g) =>
+            g.id === grantId ? { ...g, status: 'revoked' } : g
+          ),
+        })),
+
+      upsertHotspotSource: (src) =>
+        set((s) => {
+          const exists = s.hotspotSources.some((h) => h.id === src.id)
+          return {
+            hotspotSources: exists
+              ? s.hotspotSources.map((h) => (h.id === src.id ? src : h))
+              : [...s.hotspotSources, src],
+          }
+        }),
+
+      toggleHotspotSource: (id) =>
+        set((s) => ({
+          hotspotSources: s.hotspotSources.map((h) =>
+            h.id === id ? { ...h, enabled: !h.enabled } : h
+          ),
+        })),
+
+      updateHotspotConfig: (patch) =>
+        set((s) => ({ hotspotConfig: { ...s.hotspotConfig, ...patch } })),
+
+      triggerHotspotCrawlBatch: (sourceName) =>
+        set((s) => {
+          const log: HotspotCrawlLog = {
+            id: `hl_${Date.now()}`,
+            batchNo: `HB-20270102-${Math.floor(1701 + Math.random() * 290)}`,
+            sourceName: sourceName || '全量启用热榜源',
+            fetchedCount: sourceName ? 35 : 196,
+            filteredCount: sourceName ? 3 : 16,
+            durationMs: sourceName ? 218 : 645,
+            status: 'success',
+            time: '刚刚',
+          }
+          return {
+            hotspotLogs: [log, ...s.hotspotLogs],
+            hotspotSources: s.hotspotSources.map((h) =>
+              !sourceName || h.name === sourceName
+                ? { ...h, lastCrawlAt: '刚刚', consecutiveFailures: 0, cooling: false }
+                : h
+            ),
+          }
+        }),
+
+      setSelfMediaTaskStatus: (id, status) =>
+        set((s) => ({
+          selfMediaTasks: s.selfMediaTasks.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  status,
+                  nextRunAt:
+                    status === 'paused'
+                      ? '已暂停'
+                      : status === 'terminated'
+                        ? '已强制终止'
+                        : '今天 19:30',
+                }
+              : t
+          ),
+        })),
+
+      setWebsiteBatchStatus: (id, status) =>
+        set((s) => ({
+          websiteBatches: s.websiteBatches.map((b) =>
+            b.id === id
+              ? {
+                  ...b,
+                  status,
+                  nextRunAt:
+                    status === 'paused'
+                      ? '已暂停'
+                      : status === 'terminated'
+                        ? '已强制终止'
+                        : '今天 18:30',
+                }
+              : b
+          ),
+        })),
+
+      updatePlatformAccountLimit: (id, dailyLimit) =>
+        set((s) => ({
+          platformAccounts: s.platformAccounts.map((a) =>
+            a.id === id ? { ...a, dailyLimit } : a
+          ),
+        })),
+
+      togglePlatformAccount: (id) =>
+        set((s) => ({
+          platformAccounts: s.platformAccounts.map((a) =>
+            a.id === id ? { ...a, enabled: !a.enabled } : a
+          ),
+        })),
+
+      replayFailedArticles: (articleIds) => {
+        const idSet = new Set(articleIds)
+        let count = 0
+        set((s) => ({
+          drilldownArticles: s.drilldownArticles.map((art) => {
+            if (idSet.has(art.id) && art.status === 'failed') {
+              count += 1
+              return {
+                ...art,
+                status: 'queued',
+                failReason: '管理员已重置回待执行队列',
+              }
+            }
+            return art
+          }),
+        }))
+        return count
+      },
+
+      updateRoutingPool: (pool) =>
+        set((s) => ({
+          routingPools: s.routingPools.map((p) =>
+            p.id === pool.id ? pool : p
+          ),
+        })),
+
+      updateBillingRateConfig: (cfg) => set({ billingRateConfig: cfg }),
+
+      upsertIndustryTemplate: (tpl) =>
+        set((s) => {
+          const exists = s.industryTemplates.some((t) => t.id === tpl.id)
+          return {
+            industryTemplates: exists
+              ? s.industryTemplates.map((t) => (t.id === tpl.id ? tpl : t))
+              : [...s.industryTemplates, tpl],
+          }
+        }),
+
+      upsertInstructionCategory: (cat) =>
+        set((s) => {
+          if (cat.id) {
+            return {
+              instructionCategories: s.instructionCategories.map((c) =>
+                c.id === cat.id ? { ...c, ...cat, updatedAt: '刚刚' } : c
+              ),
+            }
+          }
+          return {
+            instructionCategories: [
+              ...s.instructionCategories,
+              {
+                id: `icat_${Date.now()}`,
+                name: cat.name,
+                scene: cat.scene || '标题与正文通用',
+                templateCount: 0,
+                sort: cat.sort ?? (s.instructionCategories.length + 1) * 10,
+                enabled: cat.enabled ?? true,
+                updatedAt: '刚刚',
+              },
+            ],
+          }
+        }),
+
+      deleteInstructionCategory: (id) =>
+        set((s) => ({
+          instructionCategories: s.instructionCategories.filter((c) => c.id !== id),
+        })),
+
+      upsertTitleInstruction: (item) =>
+        set((s) => {
+          if (item.id) {
+            return {
+              titleInstructions: s.titleInstructions.map((t) =>
+                t.id === item.id ? { ...t, ...item, updatedAt: '刚刚' } : t
+              ),
+            }
+          }
+          return {
+            titleInstructions: [
+              {
+                id: `ti_${Date.now()}`,
+                name: item.name,
+                industries: item.industries || ['智能制造'],
+                promptTemplate: item.promptTemplate,
+                usageCount: 0,
+                enabled: item.enabled ?? true,
+                updatedAt: '刚刚',
+              },
+              ...s.titleInstructions,
+            ],
+          }
+        }),
+
+      upsertBodyInstruction: (item) =>
+        set((s) => {
+          const exists = s.bodyInstructions.some((b) => b.id === item.id)
+          return {
+            bodyInstructions: exists
+              ? s.bodyInstructions.map((b) =>
+                  b.id === item.id ? { ...item, updatedAt: '刚刚' } : b
+                )
+              : [{ ...item, updatedAt: '刚刚' }, ...s.bodyInstructions],
+          }
+        }),
+
+      saveGlobalStorage: (patch) =>
+        set((s) => ({
+          globalStorage: {
+            ...s.globalStorage,
+            ...patch,
+            revision: s.globalStorage.revision + 1,
+            updatedAt: '刚刚',
+          },
+        })),
+
+      upsertAdminAccount: (adm) =>
+        set((s) => {
+          const matchedRoles = s.roles.filter((r) =>
+            (adm.roleCodes || ['ops_director']).includes(r.code)
+          )
+          const roleNames = matchedRoles.map((r) => r.name)
+          const basePerms = Array.from(
+            new Set(matchedRoles.flatMap((r) => r.permIds))
+          )
+          if (adm.id) {
+            return {
+              admins: s.admins.map((a) =>
+                a.id === adm.id
+                  ? {
+                      ...a,
+                      ...adm,
+                      roleNames: roleNames.length ? roleNames : a.roleNames,
+                    }
+                  : a
+              ),
+            }
+          }
+          const created: AdminAccountItem = {
+            id: `adm_${Date.now()}`,
+            username: adm.username,
+            displayName: adm.displayName,
+            phone: adm.phone || '13800001234',
+            roleCodes: adm.roleCodes || ['ops_director'],
+            roleNames: roleNames.length ? roleNames : ['运营主管'],
+            isSuperAdmin: false,
+            permMode: 'follow_role',
+            overridePerms: basePerms,
+            loginCount: 0,
+            lastLoginAt: '尚未登录',
+            lastLoginIp: '—',
+            enabled: true,
+          }
+          return { admins: [...s.admins, created] }
+        }),
+
+      toggleAdminStatus: (id) =>
+        set((s) => ({
+          admins: s.admins.map((a) =>
+            a.id === id && !a.isSuperAdmin ? { ...a, enabled: !a.enabled } : a
+          ),
+        })),
+
+      saveAdminPermissions: (id, permMode, overridePerms) =>
+        set((s) => ({
+          admins: s.admins.map((a) =>
+            a.id === id && !a.isSuperAdmin
+              ? { ...a, permMode, overridePerms }
+              : a
+          ),
+        })),
+
+      upsertRole: (role) =>
+        set((s) => {
+          if (role.id) {
+            return {
+              roles: s.roles.map((r) =>
+                r.id === role.id && !r.isSuperAdmin
+                  ? { ...r, ...role, updatedAt: '刚刚' }
+                  : r
+              ),
+            }
+          }
+          const created: RoleItem = {
+            id: `role_${Date.now()}`,
+            code: role.code,
+            name: role.name,
+            adminCount: 0,
+            permIds: role.permIds || ['system:user:list'],
+            enabled: role.enabled ?? true,
+            remark: role.remark || '',
+            updatedAt: '刚刚',
+          }
+          return { roles: [...s.roles, created] }
+        }),
+
+      upsertMenuNode: (payload) =>
+        set((s) => {
+          const newNode: SystemMenuNode = {
+            id: payload.id || `m_${Date.now()}`,
+            parentId: payload.parentId,
+            title: payload.title,
+            type: payload.type,
+            routePath: payload.routePath,
+            permission: payload.permission,
+            sort: payload.sort,
+            enabled: true,
+          }
+          if (!payload.parentId) {
+            return { menuTree: [...s.menuTree, newNode] }
+          }
+          const attach = (list: SystemMenuNode[]): SystemMenuNode[] =>
+            list.map((n) => {
+              if (n.id === payload.parentId) {
+                return { ...n, children: [...(n.children || []), newNode] }
+              }
+              if (n.children) {
+                return { ...n, children: attach(n.children) }
+              }
+              return n
+            })
+          return { menuTree: attach(s.menuTree) }
+        }),
+
+      updateCmsVendorSort: (id, sort) =>
+        set((s) => ({
+          cmsAdapters: [...s.cmsAdapters]
+            .map((v) => (v.id === id ? { ...v, sort } : v))
+            .sort((a, b) => a.sort - b.sort),
+        })),
+
+      toggleCmsVersionPublish: (vendorId, versionId) =>
+        set((s) => ({
+          cmsAdapters: s.cmsAdapters.map((v) =>
+            v.id !== vendorId
+              ? v
+              : {
+                  ...v,
+                  versions: v.versions.map((ver) =>
+                    ver.id === versionId
+                      ? { ...ver, published: !ver.published }
+                      : ver
+                  ),
+                }
+          ),
+        })),
+
+      addCmsPackageVersion: (vendorId, pkg) =>
+        set((s) => ({
+          cmsAdapters: s.cmsAdapters.map((v) =>
+            v.id !== vendorId
+              ? v
+              : {
+                  ...v,
+                  versions: [
+                    {
+                      id: `ver_${Date.now()}`,
+                      version: pkg.version,
+                      compatRange: pkg.compatRange,
+                      signMethod: 'HMAC-SHA256',
+                      webhookSecretRaw: 'whsec_new_9d2f81a4e0c73b19',
+                      webhookSecretMasked: 'whsec_new_••••••••3b19',
+                      packageSha256: pkg.sha256,
+                      packageSize: pkg.sizeLabel,
+                      published: true,
+                      fieldMappingJson: JSON.stringify(
+                        { title: 'title', body: 'content', category: 'scode' },
+                        null,
+                        2
+                      ),
+                      releasedAt: '2027-01-02',
+                    },
+                    ...v.versions,
+                  ],
+                }
           ),
         })),
 
@@ -1037,10 +2054,47 @@ export const useMockStore = create<PreviewMockState>()(
           channels: buildInitialChannels(),
           approvals: buildInitialApprovals(),
           dashTasks: buildInitialDashTasks(),
+          products: buildInitialProducts(),
+          commercialPlans: buildInitialCommercialPlans(),
+          plugins: buildInitialPlugins(),
+          pluginCategories: buildInitialPluginCategories(),
+          pluginGrants: buildInitialPluginGrants(),
+          hotspotSources: buildInitialHotspotSources(),
+          hotspotConfig: {
+            blacklistWords: ['博彩', '虚拟币代投', '刷单兼职', '医疗包治'],
+            cooldownSec: 1800,
+            summaryPoolId: 'pool_hotspot',
+            autoDedupe: true,
+          },
+          hotspotLogs: buildInitialHotspotLogs(),
+          selfMediaTasks: buildInitialSelfMediaTasks(),
+          websiteBatches: buildInitialWebsiteBatches(),
+          platformAccounts: buildInitialPlatformAccounts(),
+          drilldownArticles: buildInitialDrilldownArticles(),
+          routingPools: buildInitialRoutingPools(),
+          sharedCredentials: buildInitialSharedCredentials(),
+          billingRateConfig: {
+            creditsPerRmb: 1000,
+            multiplier: 1.25,
+            preFreezeCredits: 40,
+            minFloorCredits: 5,
+          },
+          modelCallLogs: buildInitialModelCallLogs(),
+          industryTemplates: buildInitialIndustryTemplates(),
+          instructionCategories: buildInitialInstructionCategories(),
+          titleInstructions: buildInitialTitleInstructions(),
+          bodyInstructions: buildInitialBodyInstructions(),
+          globalStorage: buildInitialGlobalStorage(),
+          computeLedger: buildInitialComputeLedger(),
+          admins: buildInitialAdmins(),
+          roles: buildInitialRoles(),
+          menuTree: buildInitialMenuTree(),
+          cmsAdapters: buildInitialCmsAdapters(),
+          operationLogs: buildInitialOperationLogs(),
         }),
     }),
     {
-      name: 'gf_admin_v2_mock_d36',
+      name: 'gf_admin_v2_mock_db_v38',
       storage: createJSONStorage(() => sessionStorage),
     }
   )

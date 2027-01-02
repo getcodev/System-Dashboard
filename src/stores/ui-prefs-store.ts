@@ -65,6 +65,7 @@ export function applyPrefsToDom(prefs: UiPrefsValues, instant = false) {
   if (typeof document === 'undefined') return
   const run = () => {
     const root = document.documentElement
+    delete root.dataset.toastTheme
     const dark = resolveIsDark(prefs.theme)
     root.dataset.theme = dark ? 'dark' : 'light'
     root.classList.toggle('dark', dark)

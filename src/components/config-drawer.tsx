@@ -369,10 +369,10 @@ export function ConfigDrawer({ showTrigger = true }: { showTrigger?: boolean }) 
             size='sm'
             onClick={() => {
               resetAllMockData()
-              appMessage.success('仿真演示数据已恢复初始状态')
+              appMessage.success('已重置全量业务仿真数据')
             }}
           >
-            重置演示数据
+            重置全量业务仿真数据
           </Button>
         </SheetFooter>
       </SheetContent>

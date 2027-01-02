@@ -1,11 +1,11 @@
 import * as React from 'react'
-import { TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
+import { StatusIcon } from '@/components/ui/status-icon'
 
 export function Popconfirm({
   title,
@@ -42,7 +42,11 @@ export function Popconfirm({
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align='end' className='w-[276px] p-3.5'>
         <div className='flex items-start gap-2.5 text-[13px] leading-[20px]'>
-          <TriangleAlert className='mt-0.5 size-4 shrink-0 text-[var(--warning-fg)]' />
+          <StatusIcon
+            tone={variant === 'destructive' ? 'danger' : 'warning'}
+            size={17}
+            className='mt-0.5'
+          />
           <div className='min-w-0 flex-1'>
             <div className='font-medium text-foreground'>{title}</div>
             {description && (

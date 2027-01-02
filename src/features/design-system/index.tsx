@@ -5,11 +5,12 @@ import {
   Ban,
   Check,
   ChevronDown,
+  ChevronRight,
   CirclePlus,
   Edit3,
   Eye,
+  Image as ImageIcon,
   Inbox,
-  Info,
   KeyRound,
   Loader2,
   Lock,
@@ -20,17 +21,39 @@ import {
   Sun,
   Trash2,
   TriangleAlert,
+  X,
+  ZoomIn,
 } from 'lucide-react'
 import { useSearch } from '@/context/search-provider'
 import { useTheme } from '@/context/theme-provider'
 import { appMessage, appNotify, copyToClipboard } from '@/lib/feedback'
 import { cn } from '@/lib/utils'
+import { useSystemBannerStore } from '@/stores/system-banner-store'
 import { PRIMARY_PRESETS, useUiPrefsStore } from '@/stores/ui-prefs-store'
+import {
+  CheckableTag,
+  CodeViewer,
+  createDefaultDateRange,
+  DateRangePicker,
+  DEFAULT_RBAC_PERMISSION_TREE,
+  ImageLightbox,
+  type LightboxDocItem,
+  NumberStepper,
+  ParamSlider,
+  PermissionTree,
+  type PipelineStepItem,
+  PipelineSteps,
+  PromptSlotEditor,
+  SemiTag,
+  TagInput,
+  UploadDropzone,
+} from '@/components/biz'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
 import { triggerNavigationProgress } from '@/components/navigation-progress'
 import { SecretCopy } from '@/components/secret-copy'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { StatusIcon } from '@/components/ui/status-icon'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -254,38 +277,45 @@ const RADII = [
 const FEEDBACK_MATRIX = [
   [
     'Message 轻提示',
-    '顶部居中 · 3s 自动关闭',
+    '顶部居中 · 3.2s · 默认平铺 / 可层叠',
     '不打断操作',
     'neutral',
-    '保存成功、复制成功、简单参数校验、异步加载状态原地更新（Sonner top-center）',
+    '图二纯白浮层 + 实心 StatusIcon + 右侧 ×；支持错误码胶囊、内联「撤销」回滚与 Loading → Success 原地流转',
   ],
   [
-    'Notification 通知',
-    '右上角 · 4–6s / 手动关',
+    'Notification 通知卡',
+    '右上角 · 4.2–6s · 视差层叠',
     '不打断操作',
     'neutral',
-    '带标题与正文说明的系统回执、权限变动、接口报错（强制附可复制 trackId）',
+    '364px 纯白卡片 + 18px 实心 StatusIcon + 可选动作组；错误态强制附带可一键复制的 trackId',
+  ],
+  [
+    'SystemBanner 通栏横幅',
+    'TopBar 正下方置顶 · 手动关',
+    '低打断',
+    'info',
+    'Sticky top: 56px 语义多彩浅底横幅：系统热更新预告、共享池预算 >=80% 预警、批量 Cookie 过期广播',
   ],
   [
     'Alert 页内提示条',
-    '常驻区块顶部',
+    '常驻业务卡片/弹窗顶部',
     '低打断',
     'info',
-    '持久规则提示（如幂等记账说明）、阻断风险告警、只读/维护横幅',
+    '持久局部业务规则提示（如行锁幂等记账说明）、实名主体冲突阻断横幅',
   ],
   [
     'Popconfirm 气泡确认',
-    '锚点就地弹出',
+    '锚点就地 Portal 弹出',
     '中打断',
     'warning',
-    '轻量可逆确认（重置密钥、撤回任务、清缓存），Radix Popover 防裁切',
+    '轻量可逆二次确认（重置密钥、暂停任务），Radix Popover 自动防视口裁切',
   ],
   [
     'AlertDialog 危险弹窗',
     '屏幕居中模态遮罩',
     '强阻断',
     'danger',
-    '不可逆或影响面广的高危动作（停用租户、大额调账、清退零流水号）',
+    '不可逆或广影响高危动作（停用租户、≥100,000 点大额调账、强制终止任务）',
   ],
 ] as const
 
@@ -294,10 +324,146 @@ const TOC_ITEMS = [
   ['color', '2. #377DFF 与混色灰阶'],
   ['table-spec', '3. 容器 20px 与表格规范'],
   ['size', '4. 双级尺寸与圆角梯队'],
-  ['feedback', '5. 反馈组件体系（重点）'],
+  ['feedback', '5. Semi 纯白反馈体系'],
   ['loading-states', '6. 加载、空态与异常页'],
   ['enterprise-ui', '7. 表单、脱敏复制与动效'],
+  ['biz-ai', '8. AI 提示词与配额控制'],
+  ['biz-gov', '9. RBAC 权限树与证照灯箱'],
+  ['biz-ops', '10. 上传、流水、标签与日历'],
 ] as const
+
+const OPS_BASELINE = new Set([
+  'system:user:list',
+  'system:user:create',
+  'system:membership:update',
+  'system:authentication:list',
+  'system:authentication:review',
+  'system:product:list',
+  'system:plugins:manage',
+  'system:plugins:grant',
+  'system:hot-topics:crawl',
+  'system:article-tasks:list',
+  'system:article-tasks:control',
+  'system:operations:article-stats',
+  'system:article-template:manage',
+])
+
+const AUDIT_BASELINE = new Set([
+  'system:user:list',
+  'system:authentication:list',
+  'system:authentication:review',
+  'system:authentication:return',
+  'system:product:list',
+  'system:article-tasks:list',
+  'system:operations:article-stats',
+  'system:credits:list',
+  'system:operation-log:detail',
+])
+
+const DEMO_KYC_DOCS: LightboxDocItem[] = [
+  {
+    title: '杭州云帆智能科技有限公司 · 营业执照副本',
+    kind: 'license',
+    companyName: '杭州云帆智能科技有限公司',
+    creditCode: '91330106MA2K9F821X',
+    legalPerson: '周明远',
+  },
+  {
+    title: '法定代表人身份证（人像面）',
+    kind: 'id_front',
+    legalPerson: '周明远',
+  },
+  {
+    title: '法定代表人身份证（国徽面）',
+    kind: 'id_back',
+    legalPerson: '周明远',
+  },
+]
+
+const PIPELINE_PAYLOADS: Record<
+  string,
+  { title: string; badge: string; tone: 'ok' | 'error' | 'info'; json: string }
+> = {
+  s1: {
+    title: 'step-1 · combo-engine.json',
+    badge: '200 OK · 14ms',
+    tone: 'ok',
+    json: JSON.stringify(
+      {
+        stage: 'combo_keywords',
+        industry: '智能制造',
+        coreWord: '工业视觉质检系统',
+        regionWord: '长三角',
+        painModifier: '良率提升与漏检防控',
+        titleResolved: '长三角制造企业如何落地工业视觉质检系统实现良率跃升',
+      },
+      null,
+      2
+    ),
+  },
+  s2: {
+    title: 'step-2 · llm-completion.json',
+    badge: '200 OK · 1,180ms',
+    tone: 'ok',
+    json: JSON.stringify(
+      {
+        channel: 'deepseek-v3-primary',
+        promptTokens: 842,
+        completionTokens: 2140,
+        creditsDeducted: 32,
+        idempotencyKey: 'idem_gen_20270102_9f3c',
+      },
+      null,
+      2
+    ),
+  },
+  s3: {
+    title: 'step-3 · oss-transfer.json',
+    badge: '200 OK · 62ms',
+    tone: 'ok',
+    json: JSON.stringify(
+      {
+        bucket: 'getfa-prod-assets',
+        region: 'oss-cn-hangzhou',
+        assetsCount: 3,
+        cdnUrls: ['https://cdn.getfa.cn/a/202701/vis-inspect-01.webp'],
+      },
+      null,
+      2
+    ),
+  },
+  s4_ok: {
+    title: 'step-4 · self-media-dispatch.json',
+    badge: '200 DELIVERED · 410ms',
+    tone: 'ok',
+    json: JSON.stringify(
+      {
+        platform: 'zhihu',
+        accountName: '云帆智造研究院',
+        remotePostId: 'zh_art_89420391',
+        publishedUrl: 'https://zhuanlan.zhihu.com/p/89420391',
+      },
+      null,
+      2
+    ),
+  },
+  s4_err: {
+    title: 'step-4 · self-media-error.json',
+    badge: '401 AUTH_EXPIRED',
+    tone: 'error',
+    json: JSON.stringify(
+      {
+        platform: 'xiaohongshu',
+        errorCode: 'PLATFORM_COOKIE_EXPIRED',
+        message: '创作服务平台 web_session 会话令牌已失效，任务已挂起等待重连',
+        trackId: 'trk_xhs_7c21e904',
+        retryScheduled: false,
+      },
+      null,
+      2
+    ),
+  },
+}
 
 export function DesignSystemGallery() {
   const { toggleTheme } = useTheme()
@@ -313,6 +479,57 @@ export function DesignSystemGallery() {
   const [demoDialogOpen, setDemoDialogOpen] = useState(false)
   const [motionRun, setMotionRun] = useState(false)
   const [demoPlan, setDemoPlan] = useState('flagship')
+  const showBanner = useSystemBannerStore((s) => s.showBanner)
+  const dismissBanner = useSystemBannerStore((s) => s.dismissBanner)
+
+  // §8–§10 8 类业务原语交互态
+  const [promptTpl, setPromptTpl] = useState(
+    '请围绕 {地区}{行业} 企业的实际痛点，以 {主词} 为核心撰写一篇 1,500 字深度技术指南，并在文末自然嵌入 {品牌名} 服务联络点（{地址}）。'
+  )
+  const [matrixQuota, setMatrixQuota] = useState(50)
+  const [retryLimit, setRetryLimit] = useState(3)
+  const [temperature, setTemperature] = useState(70)
+  const [rpmLimit, setRpmLimit] = useState(600)
+
+  const [permBaseRole, setPermBaseRole] = useState<'ops' | 'audit'>('ops')
+  const [selectedPerms, setSelectedPerms] = useState<string[]>([
+    ...Array.from(OPS_BASELINE).filter((k) => k !== 'system:plugins:grant'),
+    'system:credits:adjust',
+    'system:operation-log:detail',
+  ])
+  const [lightboxOpen, setLightboxOpen] = useState(false)
+  const [lightboxIndex, setLightboxIndex] = useState(0)
+
+  const [pipelineErrMode, setPipelineErrMode] = useState(false)
+  const [selectedStep, setSelectedStep] = useState('s3')
+  const [checkedIndustries, setCheckedIndustries] = useState<string[]>([
+    '智能制造',
+    '跨境电商',
+  ])
+  const [keywordTags, setKeywordTags] = useState<string[]>([
+    '工业视觉质检',
+    'AI缺陷检测',
+    '产线自动化改造',
+  ])
+  const [demoDateRange, setDemoDateRange] = useState(() =>
+    createDefaultDateRange('7d')
+  )
+
+  const demoSteps: PipelineStepItem[] = [
+    { id: 's1', title: '词库组合', durationLabel: '14 ms', status: 'done' },
+    { id: 's2', title: '正文生成', durationLabel: '1.18 s', status: 'done' },
+    { id: 's3', title: 'OSS 转存', durationLabel: '62 ms', status: 'done' },
+    {
+      id: 's4',
+      title: '自媒体投递',
+      durationLabel: pipelineErrMode ? '401 Cookie失效' : '410 ms',
+      status: pipelineErrMode ? 'error' : 'done',
+    },
+  ]
+  const activePayloadKey =
+    selectedStep === 's4' ? (pipelineErrMode ? 's4_err' : 's4_ok') : selectedStep
+  const activePayload =
+    PIPELINE_PAYLOADS[activePayloadKey] || PIPELINE_PAYLOADS.s3
 
   const handleToggleMask = () => {
     if (maskActive) {
@@ -334,9 +551,11 @@ export function DesignSystemGallery() {
         {/* 首排独立控制白卡，零裸标题 */}
         <div className='flex flex-wrap items-center justify-between gap-2.5 rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] px-4 py-3 shadow-[var(--shadow-card)]'>
           <div className='flex flex-wrap items-center gap-2'>
-            <Badge variant='primary'>Draft 3.6 · 生产级定稿</Badge>
+            <Badge variant='primary'>
+              Draft 3.8 · 图二纯白反馈 & 26 路由定稿
+            </Badge>
             <span className='text-[13px] text-[var(--foreground-tertiary)]'>
-              React 19 + shadcn/ui + Radix Portal + 丝滑 Tabs + 双域认证登录
+              Semi 标准纯白轻提示 + 撤销/异步/堆叠变体 + 8 类业务原语 + 三层建筑背景双因素登录页
             </span>
           </div>
 
@@ -672,18 +891,90 @@ export function DesignSystemGallery() {
               </Card>
             </section>
 
-            {/* 5. 反馈组件体系 */}
+            {/* 5. 反馈组件体系（Semi 图二标准纯白浮层 + 撤销/异步/层叠 + SystemBanner） */}
             <section id='feedback' className='scroll-mt-20 space-y-3.5'>
               <h2 className='text-card-title text-[var(--foreground-strong)]'>
-                5. 反馈组件体系（Message / Notification / Alert / Popconfirm / AlertDialog）
+                5. 反馈组件体系（默认采用 Semi 图二「其他提示类型」纯白浮层 · 丰富撤销/异步/通知动作变体）
               </h2>
+
+              <Card className='p-4'>
+                <div className='flex flex-wrap items-center justify-between gap-3'>
+                  <div className='flex flex-wrap items-center gap-2.5'>
+                    <span className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                      全局轻提示克制铁律：
+                    </span>
+                    <span className='text-xs text-[var(--foreground-tertiary)]'>
+                      登录成功、保存、复制等全局操作一律采用图二纯白底 + 空气微环柔影 + 16px 实心负形图标，严禁默认彩底化
+                    </span>
+                    <span className='inline-flex items-center gap-1.5 rounded-full border border-[var(--row-border)] bg-[var(--surface-muted)] px-2.5 py-1'>
+                      <StatusIcon tone='success' size={16} />
+                      <StatusIcon tone='warning' size={16} />
+                      <StatusIcon tone='error' size={16} />
+                      <StatusIcon tone='primary' size={16} />
+                    </span>
+                  </div>
+                  <div className='flex flex-wrap items-center gap-2'>
+                    <Button
+                      type='button'
+                      size='sm'
+                      onClick={() => {
+                        appMessage.success('欢迎回来，林管理员')
+                        window.setTimeout(
+                          () =>
+                            appMessage.warning(
+                              '通道「DeepSeek-主」今日预算已用 82%'
+                            ),
+                          140
+                        )
+                        window.setTimeout(
+                          () =>
+                            appMessage.error('保存失败：可用算力余额不足', {
+                              code: 'INSUFFICIENT_CREDITS',
+                            }),
+                          280
+                        )
+                      }}
+                    >
+                      复刻图二（连发 3 态纯白提示）
+                    </Button>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='sm'
+                      onClick={() => {
+                        appMessage.info('第 1 批：已校验 18 个自媒体账号', {
+                          stack: true,
+                        })
+                        window.setTimeout(
+                          () =>
+                            appMessage.warning(
+                              '第 2 批：发现 3 个小红书 Cookie 临期',
+                              { stack: true }
+                            ),
+                          150
+                        )
+                        window.setTimeout(
+                          () =>
+                            appMessage.success(
+                              '第 3 批：巡检回执已归档（悬停此处扇形展开）',
+                              { stack: true }
+                            ),
+                          300
+                        )
+                      }}
+                    >
+                      体验可选视差层叠模式
+                    </Button>
+                  </div>
+                </div>
+              </Card>
 
               <Card className='overflow-hidden'>
                 <Table>
                   <TableHeader>
                     <TableRow className='hover:bg-transparent'>
-                      <TableHead className='w-[180px]'>组件类型</TableHead>
-                      <TableHead className='w-[180px]'>位置与驻留</TableHead>
+                      <TableHead className='w-[186px]'>组件类型</TableHead>
+                      <TableHead className='w-[196px]'>位置与驻留</TableHead>
                       <TableHead className='w-[96px]'>打断级别</TableHead>
                       <TableHead>适用场景与技术栈映射</TableHead>
                     </TableRow>
@@ -716,202 +1007,263 @@ export function DesignSystemGallery() {
               </Card>
 
               <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-2'>
-                {/* Message 5 态触发台 */}
+                {/* Message 图二纯白默认 + 丰富扩展态 */}
                 <Card className='justify-between gap-4 p-5'>
                   <div>
                     <h3 className='text-subtitle text-[var(--foreground-strong)]'>
-                      Message 全局轻提示（顶部居中 · 5 态）
+                      Message 其他提示类型（图二纯白默认 · 含丰富扩展态）
                     </h3>
                     <p className='text-xs text-[var(--foreground-tertiary)]'>
-                      对齐 app.artd.pro 三层柔影与圆角；基于 Sonner top-center 封装
+                      6px 圆角纯白浮层 + 空气微环柔影 + 右侧关闭 ×；支持内联「撤销」回滚与异步原地流转
                     </p>
                   </div>
 
-                  <div className='flex flex-col items-start gap-2'>
+                  <div className='flex flex-col items-start gap-2.5 rounded-[8px] bg-[var(--background)] p-3.5'>
                     {[
                       {
-                        icon: <Info className='size-4 text-primary' />,
-                        text: '已切换至「近 14 天」数据窗口',
+                        tone: 'success' as const,
+                        text: '欢迎回来，林管理员',
                       },
                       {
-                        icon: (
-                          <Check className='size-4 text-[var(--success-fg)]' />
-                        ),
-                        text: '客户配额上限已保存并实时下发',
-                      },
-                      {
-                        icon: (
-                          <TriangleAlert className='size-4 text-[var(--warning-fg)]' />
-                        ),
+                        tone: 'warning' as const,
                         text: '通道「DeepSeek-主」今日预算已用 82%',
                       },
                       {
-                        icon: (
-                          <TriangleAlert className='size-4 text-[var(--danger-fg)]' />
-                        ),
+                        tone: 'error' as const,
                         text: '保存失败：可用算力余额不足',
                         code: 'INSUFFICIENT_CREDITS',
                       },
                       {
-                        icon: (
-                          <Loader2 className='size-4 animate-spin text-primary' />
-                        ),
-                        text: '正在探测阿里云 OSS 存储桶连通性...',
+                        tone: 'primary' as const,
+                        text: '已归档 12 条历史发布记录',
+                        action: '撤销',
                       },
                     ].map((m) => (
                       <div
                         key={m.text}
-                        className='inline-flex items-center gap-2 rounded-[8px] border border-[var(--surface-border-muted)] bg-[var(--overlay)] px-3.5 py-2 text-[13px] shadow-[var(--shadow-message)]'
+                        className='inline-flex items-center gap-2 rounded-[6px] bg-[#ffffff] px-3 py-2 text-[14px] leading-5 font-medium text-[#1c1f23] shadow-[0_0_1px_rgba(0,0,0,0.26),0_4px_14px_rgba(0,0,0,0.1)] dark:bg-[#232734] dark:text-[#f1f4f9] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.12),0_8px_22px_rgba(0,0,0,0.52)]'
                       >
-                        {m.icon}
+                        <StatusIcon tone={m.tone} size={16} />
                         <span>{m.text}</span>
                         {m.code && (
-                          <code className='rounded-[4px] bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--foreground-tertiary)]'>
+                          <code className='rounded-[4px] border border-[var(--row-border)] bg-[var(--surface-muted)] px-1.5 py-[1px] font-mono text-[11px] font-normal text-[var(--foreground-tertiary)]'>
                             {m.code}
                           </code>
                         )}
+                        {m.action && (
+                          <button
+                            type='button'
+                            onClick={() =>
+                              appMessage.success('已撤销归档操作')
+                            }
+                            className='ms-1 rounded-[4px] px-1.5 py-[1px] text-[13px] font-medium text-primary hover:bg-[var(--primary-subtle)]'
+                          >
+                            {m.action}
+                          </button>
+                        )}
+                        <span className='ms-0.5 inline-grid size-5 place-items-center text-[#6b7075] dark:text-[#9ba5b7]'>
+                          <X className='size-3.5' />
+                        </span>
                       </div>
                     ))}
                   </div>
 
-                  <div className='flex flex-wrap gap-2 border-t border-[var(--row-border)] pt-3'>
-                    <Button
-                      type='button'
-                      variant='outline'
-                      size='xs'
-                      onClick={() =>
-                        appMessage.info('已同步当前筛选条件至 URL 查询参数')
-                      }
-                    >
-                      触发 Info
-                    </Button>
-                    <Button
-                      type='button'
-                      variant='outline'
-                      size='xs'
-                      onClick={() =>
-                        appMessage.success('通道配置已保存并实时生效', {
-                          closable: true,
-                        })
-                      }
-                    >
-                      触发 Success
-                    </Button>
-                    <Button
-                      type='button'
-                      variant='outline'
-                      size='xs'
-                      onClick={() =>
-                        appMessage.warning(
-                          'DeepSeek-V3 主力池单日预算已达 82% 预警线'
-                        )
-                      }
-                    >
-                      触发 Warning
-                    </Button>
-                    <Button
-                      type='button'
-                      variant='outline'
-                      size='xs'
-                      onClick={() =>
-                        appMessage.error('操作失败：可用算力余额不足', {
-                          code: 'INSUFFICIENT_CREDITS',
-                          closable: true,
-                        })
-                      }
-                    >
-                      触发 Error
-                    </Button>
-                    <Button
-                      type='button'
-                      size='xs'
-                      onClick={() => {
-                        const handle = appMessage.loading(
-                          '正在探测 OSS 存储桶连通性...'
-                        )
-                        window.setTimeout(() => {
-                          handle.success('存储桶连通性校验通过（延迟 38ms）')
-                        }, 1200)
-                      }}
-                    >
-                      触发 Loading → Success
-                    </Button>
+                  <div className='space-y-2 border-t border-[var(--row-border)] pt-3'>
+                    <div className='flex flex-wrap items-center gap-2'>
+                      <span className='text-xs text-[var(--foreground-muted)]'>
+                        图二触发器：
+                      </span>
+                      <button
+                        type='button'
+                        onClick={() =>
+                          appMessage.success('客户配额与通道路由已实时保存生效')
+                        }
+                        className='inline-flex h-8 items-center rounded-[6px] bg-[var(--surface-muted)] px-3.5 text-[13px] font-medium text-[#3BB346] transition-colors hover:bg-[var(--g-200)] active:scale-[0.98]'
+                      >
+                        Success
+                      </button>
+                      <button
+                        type='button'
+                        onClick={() =>
+                          appMessage.warning(
+                            'DeepSeek-V3 主力池单日预算已达 82% 预警线'
+                          )
+                        }
+                        className='inline-flex h-8 items-center rounded-[6px] bg-[var(--surface-muted)] px-3.5 text-[13px] font-medium text-[#FC8800] transition-colors hover:bg-[var(--g-200)] active:scale-[0.98]'
+                      >
+                        Warning
+                      </button>
+                      <button
+                        type='button'
+                        onClick={() =>
+                          appMessage.error('操作失败：可用算力余额不足', {
+                            code: 'INSUFFICIENT_CREDITS',
+                          })
+                        }
+                        className='inline-flex h-8 items-center rounded-[6px] bg-[var(--surface-muted)] px-3.5 text-[13px] font-medium text-[#F93920] transition-colors hover:bg-[var(--g-200)] active:scale-[0.98]'
+                      >
+                        Error
+                      </button>
+                      <button
+                        type='button'
+                        onClick={() =>
+                          appMessage.info('已同步当前筛选条件至 URL 查询参数')
+                        }
+                        className='inline-flex h-8 items-center rounded-[6px] bg-[var(--surface-muted)] px-3.5 text-[13px] font-medium text-primary transition-colors hover:bg-[var(--g-200)] active:scale-[0.98]'
+                      >
+                        Info
+                      </button>
+                    </div>
+
+                    <div className='flex flex-wrap items-center gap-2'>
+                      <span className='text-xs text-[var(--foreground-muted)]'>
+                        高阶交互扩展：
+                      </span>
+                      <Button
+                        type='button'
+                        variant='outline'
+                        size='xs'
+                        onClick={() =>
+                          appMessage.info('已归档 12 条历史发布记录', {
+                            actionText: '撤销',
+                            duration: 5000,
+                            onAction: () =>
+                              appMessage.success('已撤销归档并恢复 12 条记录'),
+                          })
+                        }
+                      >
+                        带「撤销」回滚
+                      </Button>
+                      <Button
+                        type='button'
+                        variant='outline'
+                        size='xs'
+                        onClick={() => {
+                          const handle = appMessage.loading(
+                            '正在探测阿里云 OSS 网关连通性...'
+                          )
+                          window.setTimeout(() => {
+                            handle.success('存储桶连通性校验通过（延迟 38ms）')
+                          }, 1200)
+                        }}
+                      >
+                        Loading → Success
+                      </Button>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            type='button'
+                            variant='ghost'
+                            size='xs'
+                            onClick={() =>
+                              appMessage.warning(
+                                '受限浅彩底对照（仅单次显式传 theme: light 生效）',
+                                { theme: 'light' }
+                              )
+                            }
+                          >
+                            多色对照（受限）
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          受限变体：仅允许单次显式传参 theme: light，严禁设为全局默认
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
                   </div>
                 </Card>
 
-                {/* Notification 4 态触发台 */}
+                {/* Notification 通知卡片 */}
                 <Card className='justify-between gap-4 p-5'>
                   <div>
                     <h3 className='text-subtitle text-[var(--foreground-strong)]'>
-                      Notification 通知卡片（右上角 · 4 态）
+                      Notification 通知卡片（右上角 · 支持动作组与强制 trackId）
                     </h3>
                     <p className='text-xs text-[var(--foreground-tertiary)]'>
-                      承载带标题/正文的系统回执；错误态强制展示可一键复制的 trackId
+                      364px 纯白卡片 + 18px 实心 StatusIcon；支持内嵌业务快捷动作与错误追踪号一键复制
                     </p>
                   </div>
 
                   <div className='space-y-2.5'>
-                    {[
-                      {
-                        icon: <Info className='mt-0.5 size-4 text-primary' />,
-                        title: '批量任务已提交队列',
-                        desc: '共 24 篇行业文章进入分发队列，预计 3 分钟内完成。',
-                      },
-                      {
-                        icon: (
-                          <Check className='mt-0.5 size-4 text-[var(--success-fg)]' />
-                        ),
-                        title: '算力账本调账完成',
-                        desc: '杭州云帆科技 +50,000 点，幂等回执已归档。',
-                      },
-                      {
-                        icon: (
-                          <TriangleAlert className='mt-0.5 size-4 text-[var(--warning-fg)]' />
-                        ),
-                        title: '37 个小红书账号登录态过期',
-                        desc: '相关定时发布任务已自动挂起，等待客户端重新授权。',
-                      },
-                      {
-                        icon: (
-                          <TriangleAlert className='mt-0.5 size-4 text-[var(--danger-fg)]' />
-                        ),
-                        title: '对象存储签名校验失败',
-                        desc: 'AccessKey 权限不足或 Bucket 区域不匹配。',
-                        trackId: 'trk_8a3f92c1',
-                      },
-                    ].map((n) => (
-                      <div
-                        key={n.title}
-                        className='flex items-start gap-3 rounded-[10px] border border-[var(--surface-border)] bg-[var(--overlay)] p-3.5 shadow-[var(--shadow-card)]'
-                      >
-                        {n.icon}
-                        <div className='min-w-0 flex-1'>
-                          <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
-                            {n.title}
-                          </div>
-                          <div className='text-xs text-[var(--foreground-tertiary)]'>
-                            {n.desc}
-                          </div>
-                          {n.trackId && (
-                            <div className='mt-1 flex items-center gap-2 font-mono text-xs text-[var(--foreground-muted)]'>
-                              <span>trackId: {n.trackId}</span>
-                              <button
-                                type='button'
-                                onClick={() =>
-                                  void copyToClipboard(
-                                    n.trackId!,
-                                    `已复制 ${n.trackId}`
-                                  )
-                                }
-                                className='font-sans text-primary hover:underline'
-                              >
-                                复制
-                              </button>
-                            </div>
-                          )}
+                    <div className='flex items-start gap-3 rounded-[10px] border border-[var(--surface-border)] bg-[var(--overlay)] p-3.5 shadow-[var(--shadow-card)]'>
+                      <StatusIcon tone='primary' size={18} className='mt-0.5' />
+                      <div>
+                        <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                          批量任务已提交队列
+                        </div>
+                        <div className='text-xs text-[var(--foreground-tertiary)]'>
+                          共 24 篇行业文章进入分发队列，预计 3 分钟内完成。
                         </div>
                       </div>
-                    ))}
+                    </div>
+
+                    <div className='flex items-start gap-3 rounded-[10px] border border-[var(--surface-border)] bg-[var(--overlay)] p-3.5 shadow-[var(--shadow-card)]'>
+                      <StatusIcon tone='success' size={18} className='mt-0.5' />
+                      <div>
+                        <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                          算力账本调账完成
+                        </div>
+                        <div className='text-xs text-[var(--foreground-tertiary)]'>
+                          杭州云帆科技 +50,000 点，幂等回执已归档。
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className='flex items-start gap-3 rounded-[10px] border border-[var(--surface-border)] bg-[var(--overlay)] p-3.5 shadow-[var(--shadow-card)]'>
+                      <StatusIcon tone='warning' size={18} className='mt-0.5' />
+                      <div className='min-w-0 flex-1'>
+                        <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                          37 个小红书账号登录态即将过期
+                        </div>
+                        <div className='text-xs text-[var(--foreground-tertiary)]'>
+                          相关定时发布任务将在 2 小时后自动挂起。
+                        </div>
+                        <div className='mt-1.5 flex items-center gap-3 text-xs font-medium'>
+                          <button
+                            type='button'
+                            onClick={() =>
+                              appMessage.success('已批量下发客户端重连通知')
+                            }
+                            className='text-primary hover:underline'
+                          >
+                            下发重连通知
+                          </button>
+                          <Link
+                            to='/users'
+                            className='text-[var(--foreground-tertiary)] hover:text-foreground hover:underline'
+                          >
+                            查看租户
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className='flex items-start gap-3 rounded-[10px] border border-[var(--surface-border)] bg-[var(--overlay)] p-3.5 shadow-[var(--shadow-card)]'>
+                      <StatusIcon tone='danger' size={18} className='mt-0.5' />
+                      <div className='min-w-0 flex-1'>
+                        <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                          对象存储签名校验失败
+                        </div>
+                        <div className='text-xs text-[var(--foreground-tertiary)]'>
+                          AccessKey 权限不足或 Bucket 区域不匹配。
+                        </div>
+                        <div className='mt-1.5 flex items-center gap-2 font-mono text-xs text-[var(--foreground-muted)]'>
+                          <span>trackId: trk_8a3f92c1</span>
+                          <button
+                            type='button'
+                            onClick={() =>
+                              void copyToClipboard(
+                                'trk_8a3f92c1',
+                                '已复制 trk_8a3f92c1'
+                              )
+                            }
+                            className='font-sans font-medium text-primary hover:underline'
+                          >
+                            复制
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   <div className='flex flex-wrap gap-2 border-t border-[var(--row-border)] pt-3'>
@@ -947,12 +1299,27 @@ export function DesignSystemGallery() {
                       size='xs'
                       onClick={() =>
                         appNotify.warning(
-                          '部分自媒体授权即将过期',
-                          '37 个小红书专业号登录态已失效，请提醒客户重连。'
+                          '37 个小红书账号登录态即将过期',
+                          '相关定时发布任务将在 2 小时后自动挂起。',
+                          {
+                            actions: [
+                              {
+                                label: '下发重连通知',
+                                onClick: () =>
+                                  appMessage.success(
+                                    '已批量下发客户端重连提醒'
+                                  ),
+                              },
+                              {
+                                label: '稍后处理',
+                                muted: true,
+                              },
+                            ],
+                          }
                         )
                       }
                     >
-                      右上角 Warning
+                      带动作按钮 Warning
                     </Button>
                     <Button
                       type='button'
@@ -962,30 +1329,115 @@ export function DesignSystemGallery() {
                         appNotify.error(
                           '对象存储签名校验失败',
                           'OSS AccessKey 权限不足或 Bucket 区域配置不匹配。',
-                          'trk_8a3f92c1'
+                          { trackId: 'trk_8a3f92c1' }
                         )
                       }
                     >
-                      右上角 Error (含 trackId)
+                      Error (强制含 trackId)
                     </Button>
                   </div>
                 </Card>
               </div>
 
-              {/* Alert 4 态 + Popconfirm / AlertDialog / Dialog 真机触发 */}
+              {/* SystemBanner 页顶通栏横幅 + Alert 4 态 + Popconfirm / AlertDialog */}
               <Card className='space-y-4 p-5'>
-                <div>
-                  <h3 className='text-subtitle text-[var(--foreground-strong)]'>
-                    Alert 页内提示条（4 态）与轻量/高危二次确认
-                  </h3>
-                  <p className='text-xs text-[var(--foreground-tertiary)]'>
-                    区分就地气泡确认（Radix Popconfirm）与全屏阻断危险弹窗（Radix AlertDialog）
-                  </p>
+                <div className='flex flex-wrap items-center justify-between gap-2'>
+                  <div>
+                    <h3 className='text-subtitle text-[var(--foreground-strong)]'>
+                      SystemBanner 页顶通栏横幅（Sticky top: 56px）与 Alert 页内提示条
+                    </h3>
+                    <p className='text-xs text-[var(--foreground-tertiary)]'>
+                      多彩浅底仅用于持续驻留警示的页顶 Banner 与卡片内嵌 Alert，与纯白悬浮 Toast 形成清晰层级区分
+                    </p>
+                  </div>
+                  <div className='flex flex-wrap items-center gap-2'>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='xs'
+                      onClick={() =>
+                        showBanner({
+                          kind: 'info',
+                          text: '星辰发总控后台 v2.4 将于今晚 02:00 进行热迁移，期间定时发文队列零中断。',
+                          actionText: '查看运维状态',
+                          actionUrl: '/',
+                        })
+                      }
+                    >
+                      页顶挂载发版公告
+                    </Button>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='xs'
+                      onClick={() =>
+                        showBanner({
+                          kind: 'warning',
+                          text: '全局大模型共享池单日消耗已达 82%（¥1,984 / ¥2,400），达到 100% 将自动切流至冷却备路。',
+                          actionText: '前往通道治理',
+                          actionUrl: '/ai-models',
+                        })
+                      }
+                    >
+                      页顶挂载预算预警
+                    </Button>
+                    <Button
+                      type='button'
+                      variant='danger-soft'
+                      size='xs'
+                      onClick={() =>
+                        showBanner({
+                          kind: 'danger',
+                          text: '检测到 14 个企业自媒体账号 Cookie 会话批量失效，关联排期任务已临时挂起。',
+                          actionText: '立即巡检账号',
+                          actionUrl: '/article-tasks/accounts',
+                        })
+                      }
+                    >
+                      页顶挂载故障通栏
+                    </Button>
+                    <Button
+                      type='button'
+                      variant='ghost'
+                      size='xs'
+                      onClick={dismissBanner}
+                    >
+                      收起通栏
+                    </Button>
+                  </div>
+                </div>
+
+                <div className='space-y-2'>
+                  <div className='flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--primary-light-8)] bg-[var(--primary-subtle)] px-4 py-2 text-[13px]'>
+                    <div className='flex items-center gap-2'>
+                      <StatusIcon tone='primary' size={17} />
+                      <span>
+                        星辰发总控后台 v2.4 将于今晚 02:00 进行热迁移，期间定时发文队列零中断。
+                      </span>
+                    </div>
+                    <span className='inline-flex items-center gap-0.5 font-medium text-primary'>
+                      查看变更说明 <ChevronRight className='size-3.5' />
+                    </span>
+                  </div>
+                  <div className='flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--warning-border)] bg-[var(--warning-bg)] px-4 py-2 text-[13px]'>
+                    <div className='flex items-center gap-2'>
+                      <StatusIcon tone='warning' size={17} />
+                      <span>
+                        全局大模型共享池单日消耗已达 82%（¥1,984 / ¥2,400），达到 100% 将自动切流至冷却备路。
+                      </span>
+                    </div>
+                    <Link
+                      to='/ai-models'
+                      className='inline-flex items-center gap-0.5 font-medium text-[var(--warning-fg)] hover:underline'
+                    >
+                      前往通道治理 <ChevronRight className='size-3.5' />
+                    </Link>
+                  </div>
                 </div>
 
                 <div className='grid grid-cols-1 gap-3 md:grid-cols-2'>
                   <Alert variant='info'>
-                    <Info />
+                    <StatusIcon tone='info' size={17} />
                     <div>
                       <AlertTitle>信息说明（Info）</AlertTitle>
                       <AlertDescription>
@@ -994,7 +1446,7 @@ export function DesignSystemGallery() {
                     </div>
                   </Alert>
                   <Alert variant='success'>
-                    <Check />
+                    <StatusIcon tone='success' size={17} />
                     <div>
                       <AlertTitle>校验通过（Success）</AlertTitle>
                       <AlertDescription>
@@ -1003,7 +1455,7 @@ export function DesignSystemGallery() {
                     </div>
                   </Alert>
                   <Alert variant='warning'>
-                    <TriangleAlert />
+                    <StatusIcon tone='warning' size={17} />
                     <div>
                       <AlertTitle>风险预警（Warning）</AlertTitle>
                       <AlertDescription>
@@ -1012,7 +1464,7 @@ export function DesignSystemGallery() {
                     </div>
                   </Alert>
                   <Alert variant='danger'>
-                    <TriangleAlert />
+                    <StatusIcon tone='danger' size={17} />
                     <div>
                       <AlertTitle>阻断拦截（Danger）</AlertTitle>
                       <AlertDescription>
@@ -1569,9 +2021,368 @@ export function DesignSystemGallery() {
                 </div>
               </Card>
             </section>
+
+            {/* 8. 业务原语 I：PromptSlotEditor + NumberStepper + ParamSlider */}
+            <section id='biz-ai' className='scroll-mt-20 space-y-3.5'>
+              <h2 className='text-card-title text-[var(--foreground-strong)]'>
+                8. 业务组件 I · AI 提示词 &#123;变量&#125; 插槽编辑器与配额步进/滑块
+              </h2>
+              <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-2'>
+                <Card className='space-y-3 p-5'>
+                  <div>
+                    <h3 className='text-subtitle text-[var(--foreground-strong)]'>
+                      提示词 &#123;变量&#125; 插槽编辑器（PromptSlotEditor）
+                    </h3>
+                    <p className='text-xs text-[var(--foreground-tertiary)]'>
+                      点击芯片在当前光标处精准插入占位符，内置琥珀色业务边界红线守护 &#123;地址&#125; 变量
+                    </p>
+                  </div>
+                  <PromptSlotEditor
+                    value={promptTpl}
+                    onChange={setPromptTpl}
+                  />
+                </Card>
+
+                <Card className='space-y-4 p-5'>
+                  <div>
+                    <h3 className='text-subtitle text-[var(--foreground-strong)]'>
+                      数字步进器 NumberStepper 与模型参数 ParamSlider
+                    </h3>
+                    <p className='text-xs text-[var(--foreground-tertiary)]'>
+                      用于 14 自媒体平台账号上限、异常重试次数、模型 Temperature 与并发 RPM 限流
+                    </p>
+                  </div>
+
+                  <div className='flex items-center justify-between gap-3'>
+                    <div>
+                      <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                        单租户自媒体矩阵号上限
+                      </div>
+                      <div className='text-xs text-[var(--foreground-tertiary)]'>
+                        步长 5 · 范围 5–100 个账号
+                      </div>
+                    </div>
+                    <NumberStepper
+                      value={matrixQuota}
+                      onChange={setMatrixQuota}
+                      min={5}
+                      max={100}
+                      step={5}
+                    />
+                  </div>
+
+                  <div className='flex items-center justify-between gap-3 border-t border-[var(--row-border)] pt-3.5'>
+                    <div>
+                      <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                        分发异常自动重试次数
+                      </div>
+                      <div className='text-xs text-[var(--foreground-tertiary)]'>
+                        步长 1 · 范围 0–5 次
+                      </div>
+                    </div>
+                    <NumberStepper
+                      value={retryLimit}
+                      onChange={setRetryLimit}
+                      min={0}
+                      max={5}
+                      step={1}
+                    />
+                  </div>
+
+                  <div className='space-y-3.5 border-t border-[var(--row-border)] pt-3.5'>
+                    <ParamSlider
+                      label='生成创造性 Temperature'
+                      value={temperature}
+                      min={0}
+                      max={100}
+                      step={5}
+                      onChange={setTemperature}
+                      formatValue={(v) => (v / 100).toFixed(2)}
+                    />
+                    <ParamSlider
+                      label='通道并发速率上限 (RPM)'
+                      value={rpmLimit}
+                      min={60}
+                      max={1200}
+                      step={30}
+                      onChange={setRpmLimit}
+                      formatValue={(v) => `${v} RPM`}
+                    />
+                  </div>
+                </Card>
+              </div>
+            </section>
+
+            {/* 9. 业务原语 II：PermissionTree + ImageLightbox */}
+            <section id='biz-gov' className='scroll-mt-20 space-y-3.5'>
+              <h2 className='text-card-title text-[var(--foreground-strong)]'>
+                9. 业务组件 II · RBAC 三级级联权限树与实名证照核验灯箱
+              </h2>
+              <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-2'>
+                <Card className='space-y-3.5 p-5'>
+                  <div className='flex flex-wrap items-center justify-between gap-2'>
+                    <div>
+                      <h3 className='text-subtitle text-[var(--foreground-strong)]'>
+                        RBAC 级联权限树与个体差异高亮（PermissionTree）
+                      </h3>
+                      <p className='text-xs text-[var(--foreground-tertiary)]'>
+                        支持父级 indeterminate 半选联动，自动对比角色基线标出 +特批 / -禁用
+                      </p>
+                    </div>
+                    <div className='inline-flex h-7 items-center rounded-[6px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-0.5 text-xs'>
+                      {(
+                        [
+                          ['ops', '运营主管基线'],
+                          ['audit', '风控审计基线'],
+                        ] as const
+                      ).map(([roleKey, label]) => (
+                        <button
+                          key={roleKey}
+                          type='button'
+                          aria-pressed={permBaseRole === roleKey}
+                          onClick={() => setPermBaseRole(roleKey)}
+                          className={cn(
+                            'h-full rounded-[4px] px-2.5 transition-colors',
+                            permBaseRole === roleKey
+                              ? 'bg-[var(--surface)] font-medium text-foreground shadow-xs'
+                              : 'text-[var(--foreground-tertiary)] hover:text-foreground'
+                          )}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <PermissionTree
+                    nodes={DEFAULT_RBAC_PERMISSION_TREE}
+                    value={selectedPerms}
+                    onChange={setSelectedPerms}
+                    baselineIds={
+                      permBaseRole === 'ops' ? OPS_BASELINE : AUDIT_BASELINE
+                    }
+                  />
+                </Card>
+
+                <Card className='justify-between gap-4 p-5'>
+                  <div className='space-y-3.5'>
+                    <div className='flex items-center justify-between gap-2'>
+                      <div>
+                        <h3 className='text-subtitle text-[var(--foreground-strong)]'>
+                          实名证照核验灯箱（ImageLightbox）
+                        </h3>
+                        <p className='text-xs text-[var(--foreground-tertiary)]'>
+                          支持滚轮/按钮 50%–200% 缩放、±90° 旋转纠偏、←/→ 切图与 -18° 动态管理员水印
+                        </p>
+                      </div>
+                      <Link
+                        to='/approvals'
+                        className='inline-flex items-center gap-0.5 text-xs font-medium text-primary hover:underline'
+                      >
+                        去实名审核页体验 <ChevronRight className='size-3.5' />
+                      </Link>
+                    </div>
+
+                    <div className='grid grid-cols-3 gap-3'>
+                      {['营业执照副本', '法人身份证人像面', '法人身份证国徽面'].map(
+                        (label, idx) => (
+                          <div key={label}>
+                            <button
+                              type='button'
+                              onClick={() => {
+                                setLightboxIndex(idx)
+                                setLightboxOpen(true)
+                              }}
+                              className='group flex h-[116px] w-full flex-col items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--border-dashed)] bg-[var(--surface-muted)] text-[var(--foreground-muted)] transition-colors hover:border-solid hover:border-primary hover:bg-[var(--primary-row)] hover:text-primary active:scale-[0.985]'
+                            >
+                              <ImageIcon className='size-5 stroke-[1.75]' />
+                              <span className='inline-flex items-center gap-1 text-[11px] text-[var(--foreground-tertiary)] group-hover:text-primary'>
+                                <ZoomIn className='size-3' />
+                                缩放 / 旋转核验
+                              </span>
+                            </button>
+                            <div className='mt-1.5 text-center text-xs text-[var(--foreground-tertiary)]'>
+                              {label}
+                            </div>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  </div>
+
+                  <Alert variant='primary'>
+                    <StatusIcon tone='primary' size={17} />
+                    <AlertDescription>
+                      行内单号/追踪码微复制：
+                      <span className='ms-1 font-mono font-medium text-[var(--foreground-strong)]'>
+                        KYC-20270102-031
+                      </span>
+                      <button
+                        type='button'
+                        onClick={() =>
+                          void copyToClipboard(
+                            'KYC-20270102-031',
+                            '已复制单号 KYC-20270102-031'
+                          )
+                        }
+                        className='ms-2 text-xs font-medium text-primary hover:underline'
+                      >
+                        复制
+                      </button>
+                    </AlertDescription>
+                  </Alert>
+                </Card>
+              </div>
+            </section>
+
+            {/* 10. 业务原语 III：UploadDropzone + PipelineSteps + CodeViewer + TagInput + DateRangePicker */}
+            <section id='biz-ops' className='scroll-mt-20 space-y-3.5'>
+              <h2 className='text-card-title text-[var(--foreground-strong)]'>
+                10. 业务组件 III · 拖拽上传队列、多步执行流水 Steps、多态标签与日期区间
+              </h2>
+
+              <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-2'>
+                <Card className='space-y-3.5 p-5'>
+                  <div>
+                    <h3 className='text-subtitle text-[var(--foreground-strong)]'>
+                      拖拽上传 UploadDropzone 与 SHA256 校验队列
+                    </h3>
+                    <p className='text-xs text-[var(--foreground-tertiary)]'>
+                      用于 CMS 建站适配器 .zip 插件包上传与 OSS 连通测活，支持进度、验签回执与失败重传
+                    </p>
+                  </div>
+                  <UploadDropzone />
+                </Card>
+
+                <Card className='space-y-3.5 p-5'>
+                  <div className='flex items-center justify-between gap-2'>
+                    <div>
+                      <h3 className='text-subtitle text-[var(--foreground-strong)]'>
+                        多步执行流水 PipelineSteps + 可复制报文 CodeViewer
+                      </h3>
+                      <p className='text-xs text-[var(--foreground-tertiary)]'>
+                        点击任意阶段节点检视对应 JSON 载荷或上游异常堆栈
+                      </p>
+                    </div>
+                    <Button
+                      type='button'
+                      variant='outline'
+                      size='xs'
+                      onClick={() => {
+                        setPipelineErrMode((prev) => {
+                          const next = !prev
+                          if (next) setSelectedStep('s4')
+                          return next
+                        })
+                      }}
+                    >
+                      {pipelineErrMode ? '恢复成功回执态' : '切换异常回执态'}
+                    </Button>
+                  </div>
+
+                  <PipelineSteps
+                    steps={demoSteps}
+                    selectedId={selectedStep}
+                    onSelect={setSelectedStep}
+                  />
+
+                  <CodeViewer
+                    title={activePayload.title}
+                    statusBadge={activePayload.badge}
+                    statusTone={activePayload.tone}
+                    code={activePayload.json}
+                  />
+                </Card>
+              </div>
+
+              <Card className='space-y-4 p-5'>
+                <div className='flex flex-wrap items-center justify-between gap-3'>
+                  <div>
+                    <h3 className='text-subtitle text-[var(--foreground-strong)]'>
+                      多态 SemiTag / CheckableTag / TagInput 与真实日历 DateRangePicker
+                    </h3>
+                    <p className='text-xs text-[var(--foreground-tertiary)]'>
+                      DateRangePicker 100% 组合 Radix Popover + react-day-picker v10 + date-fns zhCN 本地化
+                    </p>
+                  </div>
+                  <DateRangePicker
+                    value={demoDateRange}
+                    onChange={(next) => {
+                      setDemoDateRange(next)
+                      appMessage.info('已更新报表统计区间')
+                    }}
+                  />
+                </div>
+
+                <div className='flex flex-wrap items-center gap-2'>
+                  <span className='w-24 shrink-0 text-xs text-[var(--foreground-tertiary)]'>
+                    Semi 双态标签
+                  </span>
+                  <SemiTag variant='light-primary'>轻底主色</SemiTag>
+                  <SemiTag variant='light-success'>运行正常</SemiTag>
+                  <SemiTag variant='light-warning'>临期预警</SemiTag>
+                  <SemiTag variant='solid-primary'>旗舰推荐</SemiTag>
+                  <SemiTag variant='solid-success'>SHA256 已验签</SemiTag>
+                  <SemiTag variant='solid-warning'>冷却限流</SemiTag>
+                  <SemiTag variant='solid-danger'>阻断风控</SemiTag>
+                </div>
+
+                <div className='flex flex-wrap items-center gap-2'>
+                  <span className='w-24 shrink-0 text-xs text-[var(--foreground-tertiary)]'>
+                    行业多选芯片
+                  </span>
+                  {[
+                    ['智能制造', 18],
+                    ['企业财税', 12],
+                    ['法律咨询', 9],
+                    ['跨境电商', 15],
+                    ['医疗健康', 7],
+                  ].map(([ind, cnt]) => {
+                    const name = String(ind)
+                    const active = checkedIndustries.includes(name)
+                    return (
+                      <CheckableTag
+                        key={name}
+                        checked={active}
+                        count={Number(cnt)}
+                        onCheckedChange={(next) =>
+                          setCheckedIndustries((prev) =>
+                            next
+                              ? [...prev, name]
+                              : prev.filter((item) => item !== name)
+                          )
+                        }
+                      >
+                        {name}
+                      </CheckableTag>
+                    )
+                  })}
+                </div>
+
+                <div className='flex flex-col gap-2 sm:flex-row sm:items-center'>
+                  <span className='w-24 shrink-0 text-xs text-[var(--foreground-tertiary)]'>
+                    词条录入器
+                  </span>
+                  <TagInput
+                    value={keywordTags}
+                    onChange={setKeywordTags}
+                    maxTags={10}
+                    placeholder='输入核心词按 Enter 新增，空退 Backspace 删除...'
+                    className='flex-1'
+                  />
+                </div>
+              </Card>
+            </section>
           </div>
         </div>
       </Main>
+
+      <ImageLightbox
+        open={lightboxOpen}
+        onOpenChange={setLightboxOpen}
+        items={DEMO_KYC_DOCS}
+        initialIndex={lightboxIndex}
+      />
 
       {/* 标准表单弹窗演示 */}
       <Dialog open={demoDialogOpen} onOpenChange={setDemoDialogOpen}>

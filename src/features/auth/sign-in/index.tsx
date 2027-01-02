@@ -1,20 +1,28 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { z } from 'zod'
+import { useForm } from 'react-hook-form'
+import { zodResolver } from '@hookform/resolvers/zod'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
-  ChevronRight,
-  Coins,
+  Eye,
+  EyeOff,
+  KeyRound,
   Lock,
-  Phone,
-  ShieldCheck,
+  Moon,
+  Shield,
   Sparkles,
+  Sun,
   User,
 } from 'lucide-react'
-import { appMessage, appNotify } from '@/lib/feedback'
+import { appMessage } from '@/lib/feedback'
 import { cn } from '@/lib/utils'
 import { useMockStore } from '@/mocks/mock-db'
-import { PasswordInput } from '@/components/password-input'
-import { ThemeSwitch } from '@/components/theme-switch'
-import { Badge } from '@/components/ui/badge'
+import {
+  PRIMARY_PRESETS,
+  resolveIsDark,
+  useUiPrefsStore,
+} from '@/stores/ui-prefs-store'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -24,122 +32,208 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { StatusIcon } from '@/components/ui/status-icon'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
-  InputOTP,
-  InputOTPGroup,
-  InputOTPSlot,
-} from '@/components/ui/input-otp'
-import { Label } from '@/components/ui/label'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+
+const AUTH_SLIDES = [
+  {
+    kicker: 'GETFA ADMIN CONSOLE · ENTERPRISE GOVERNANCE',
+    title: '欢迎使用星辰发总控后台',
+    desc: '面向商业应用的全矩阵内容引擎与订阅治理中枢，统一管控企业租户、全局大模型共享池与行锁幂等算力账本。',
+  },
+  {
+    kicker: 'DUAL-REALM SECURITY · RBAC & TOTP ISOLATION',
+    title: '双域物理隔离与细粒度鉴权',
+    desc: '管理域与客户域令牌严格隔离，配合三级级联权限矩阵与 TOTP 动态安全码，守护每一笔算力调账与实名审批。',
+  },
+  {
+    kicker: 'MULTI-CHANNEL ENGINE · HIGH AVAILABILITY',
+    title: '多路模型容灾与全矩阵分发监控',
+    desc: '实时追踪 4 路大模型通道分时健康水位、企业官网 CMS 批次与 14 大自媒体平台投递回执，让运维更从容。',
+  },
+] as const
+
+const CAPTCHA_PALETTE = [
+  '#377dff',
+  '#14b8a6',
+  '#f59e0b',
+  '#fb7185',
+  '#ef3b45',
+] as const
+
+interface CaptchaGlyph {
+  ch: string
+  x: number
+  rot: number
+  color: string
+}
+
+function generateCaptchaData(): { code: string; glyphs: CaptchaGlyph[] } {
+  const pool = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  let code = ''
+  for (let i = 0; i < 4; i += 1) {
+    code += pool[Math.floor(Math.random() * pool.length)]
+  }
+  const glyphs = [...code].map((ch, i) => {
+    const x = 19 + i * 24
+    const rot =
+      (i % 2 === 0 ? -1 : 1) * (8 + ((ch.charCodeAt(0) + i * 5) % 8))
+    const color =
+      CAPTCHA_PALETTE[(i + ch.charCodeAt(0)) % CAPTCHA_PALETTE.length]
+    return { ch, x, rot, color }
+  })
+  return { code, glyphs }
+}
+
+function computeTotpCode(nowMs = Date.now()): string {
+  const bucket = Math.floor(nowMs / 30000)
+  const num = (bucket * 73856093) % 900000 + 100000
+  return String(Math.abs(num)).slice(0, 6)
+}
+
+const signInSchema = z.object({
+  account: z.string().trim().min(1, '请输入管理员账号'),
+  password: z.string().min(6, '登录密码长度不能少于 6 位'),
+  captcha: z.string().optional(),
+  totp: z.string().optional(),
+})
+
+type SignInFormValues = z.infer<typeof signInSchema>
 
 export function SignIn() {
   const navigate = useNavigate()
   const setCurrentUser = useMockStore((s) => s.setCurrentUser)
+  const theme = useUiPrefsStore((s) => s.theme)
+  const primary = useUiPrefsStore((s) => s.primary)
+  const setPrimary = useUiPrefsStore((s) => s.setPrimary)
+  const toggleTheme = useUiPrefsStore((s) => s.toggleTheme)
 
-  const [realm, setRealm] = useState<'client' | 'admin'>('client')
-  const [method, setMethod] = useState<'pwd' | 'sms' | 'totp'>('pwd')
+  const isDark = resolveIsDark(theme)
 
-  const [account, setAccount] = useState(
-    () => localStorage.getItem('gf_remember_acc') || 'u138000@getfa.cn'
-  )
-  const [adminAccount, setAdminAccount] = useState('admin@getfa.cn')
-  const [password, setPassword] = useState('getfa2027')
-  const [phone, setPhone] = useState('13800138000')
-  const [smsCode, setSmsCode] = useState('')
-  const [totpCode, setTotpCode] = useState('629041')
-  const [remember, setRemember] = useState(true)
+  const [method, setMethod] = useState<'pwd' | 'totp'>('pwd')
+  const [slideIdx, setSlideIdx] = useState(0)
+  const [slideDir, setSlideDir] = useState<'left' | 'right'>('right')
+  const [tabDir, setTabDir] = useState<'left' | 'right'>('right')
+  const [pauseCarousel, setPauseCarousel] = useState(false)
 
+  const [showPwd, setShowPwd] = useState(false)
   const [capsLock, setCapsLock] = useState(false)
-  const [smsLeft, setSmsLeft] = useState(0)
-  const [submitting, setSubmitting] = useState(false)
-  const [fieldError, setFieldError] = useState<string | null>(null)
-
-  // Forgot password & Trial apply modals
+  const [remember, setRemember] = useState(true)
   const [forgotOpen, setForgotOpen] = useState(false)
-  const [trialOpen, setTrialOpen] = useState(false)
-  const [trialCompany, setTrialCompany] = useState('')
-  const [trialPhone, setTrialPhone] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
+  const [captcha, setCaptcha] = useState(() => generateCaptchaData())
+  const [totpAutoFill, setTotpAutoFill] = useState(true)
+  const [totpRemain, setTotpRemain] = useState(
+    () => 30 - (Math.floor(Date.now() / 1000) % 30)
+  )
+  const [liveTotp, setLiveTotp] = useState(() => computeTotpCode())
+
+  const savedAcc = useMemo(() => {
+    if (typeof window === 'undefined') return 'admin@getfa.cn'
+    const stored = localStorage.getItem('gf_remember_acc')
+    return stored && stored.includes('@') ? stored : 'admin@getfa.cn'
+  }, [])
+
+  const form = useForm<SignInFormValues>({
+    resolver: zodResolver(signInSchema),
+    defaultValues: {
+      account: savedAcc,
+      password: 'getfa2027',
+      captcha: captcha.code,
+      totp: liveTotp,
+    },
+  })
+
+  // 30s TOTP 实时周期倒计时与自动轮换
   useEffect(() => {
-    if (smsLeft <= 0) return
     const timer = window.setInterval(() => {
-      setSmsLeft((n) => (n <= 1 ? 0 : n - 1))
+      const now = Date.now()
+      const rem = 30 - (Math.floor(now / 1000) % 30)
+      setTotpRemain(rem)
+      const nextCode = computeTotpCode(now)
+      setLiveTotp((prev) => {
+        if (prev !== nextCode) {
+          if (totpAutoFill) {
+            form.setValue('totp', nextCode, { shouldValidate: false })
+          }
+          return nextCode
+        }
+        return prev
+      })
     }, 1000)
     return () => window.clearInterval(timer)
-  }, [smsLeft])
+  }, [form, totpAutoFill])
 
-  const isMember = realm === 'client'
+  // 左舞台大字报自动平滑轮播（悬停时暂停）
+  useEffect(() => {
+    if (pauseCarousel) return
+    const timer = window.setInterval(() => {
+      setSlideDir('right')
+      setSlideIdx((idx) => (idx + 1) % AUTH_SLIDES.length)
+    }, 7200)
+    return () => window.clearInterval(timer)
+  }, [pauseCarousel])
 
-  const handleRealmChange = (next: 'client' | 'admin') => {
-    if (next === realm) return
-    setRealm(next)
-    setMethod('pwd')
-    setFieldError(null)
+  const handleRefreshCaptcha = useCallback(() => {
+    const next = generateCaptchaData()
+    setCaptcha(next)
+    form.setValue('captcha', next.code, { shouldValidate: true })
+    form.clearErrors('captcha')
+  }, [form])
+
+  const handleMethodChange = (nextVal: string) => {
+    const next = nextVal === 'totp' ? 'totp' : 'pwd'
+    if (next === method) return
+    setTabDir(next === 'totp' ? 'right' : 'left')
+    setMethod(next)
+    form.clearErrors()
   }
 
-  const handleSendSms = () => {
-    if (!/^1\d{10}$/.test(phone.trim())) {
-      setFieldError('请输入有效的 11 位中国大陆手机号')
-      appMessage.warning('请输入有效的 11 位中国大陆手机号')
-      return
+  const handleCheckCaps = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (typeof e.getModifierState === 'function') {
+      setCapsLock(e.getModifierState('CapsLock'))
     }
-    setFieldError(null)
-    setSmsCode('842916')
-    setSmsLeft(60)
-    appMessage.success('验证码已发送：842916（演示已自动填入）')
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    setFieldError(null)
-
-    let loginName = isMember ? '杭州云帆' : '林管理员'
-    let loginAcc = isMember ? account.trim() : adminAccount.trim()
-
+  const onSubmit = form.handleSubmit((values) => {
     if (method === 'pwd') {
-      if (!loginAcc) {
-        setFieldError('请输入登录账号')
+      const entered = (values.captcha || '').trim().toUpperCase()
+      if (entered !== captcha.code) {
+        form.setError('captcha', {
+          type: 'manual',
+          message: `图形验证码不正确（当前演示码为 ${captcha.code}）`,
+        })
         return
       }
-      if (password.length < 6) {
-        setFieldError('登录密码不能少于 6 位')
-        return
-      }
-      loginName = loginAcc.startsWith('admin')
-        ? '林管理员'
-        : loginAcc.startsWith('audit')
-          ? '陈审计'
-          : loginAcc.includes('138037')
-            ? '深圳星河'
-            : isMember
-              ? '杭州云帆'
-              : loginAcc.split('@')[0] || '管理员'
-      if (isMember && remember) {
-        localStorage.setItem('gf_remember_acc', loginAcc)
-      }
-    } else if (method === 'sms') {
-      if (!/^1\d{10}$/.test(phone.trim())) {
-        setFieldError('请输入有效的 11 位手机号')
-        return
-      }
-      if (!/^\d{6}$/.test(smsCode.trim())) {
-        setFieldError('请输入 6 位数字短信验证码')
-        return
-      }
-      loginAcc = phone.trim()
-      loginName = '杭州云帆'
     } else {
-      if (!adminAccount.trim()) {
-        setFieldError('请输入管理员账号')
+      const enteredTotp = (values.totp || '').trim()
+      if (!/^\d{6}$/.test(enteredTotp)) {
+        form.setError('totp', {
+          type: 'manual',
+          message: '请输入身份验证器生成的 6 位数字动态安全码',
+        })
         return
       }
-      if (!/^\d{6}$/.test(totpCode.trim())) {
-        setFieldError('请输入 6 位动态安全码')
-        return
-      }
-      loginAcc = adminAccount.trim()
-      loginName = loginAcc.startsWith('audit') ? '陈审计' : '林管理员'
+    }
+
+    const loginAcc = values.account.trim()
+    const loginName = loginAcc.startsWith('admin')
+      ? '林管理员'
+      : loginAcc.startsWith('audit')
+        ? '陈审计'
+        : loginAcc.split('@')[0] || '管理员'
+    const loginRole = loginAcc.startsWith('audit') ? '风控审计员' : '超级管理员'
+
+    if (remember) {
+      localStorage.setItem('gf_remember_acc', loginAcc)
+    } else {
+      localStorage.removeItem('gf_remember_acc')
     }
 
     setSubmitting(true)
@@ -147,556 +241,465 @@ export function SignIn() {
       setCurrentUser({
         name: loginName,
         account: loginAcc,
-        role: isMember
-          ? '旗舰版会员'
-          : loginAcc.startsWith('audit')
-            ? '风控审计员'
-            : '超级管理员',
-        realm,
+        role: loginRole,
+        realm: 'admin',
       })
       setSubmitting(false)
-      appMessage.success(`欢迎回来，${loginName}（顶栏右上角账号已同步）`)
+      appMessage.success(`欢迎回来，${loginName}`)
       void navigate({ to: '/' })
     }, 360)
-  }
+  })
 
-  const demoAccounts = isMember
-    ? [
-        {
-          title: '杭州云帆 · 旗舰版',
-          acc: 'u138000@getfa.cn',
-          name: '杭州云帆',
-          role: '旗舰版会员',
-        },
-        {
-          title: '深圳星河 · 专业版',
-          acc: 'u138037@getfa.cn',
-          name: '深圳星河',
-          role: '专业版会员',
-        },
-      ]
-    : [
-        {
-          title: '林管理员 · 超级管理',
-          acc: 'admin@getfa.cn',
-          name: '林管理员',
-          role: '超级管理员',
-        },
-        {
-          title: '陈审计 · 财务风控',
-          acc: 'audit@getfa.cn',
-          name: '陈审计',
-          role: '风控审计员',
-        },
-      ]
+  const currentSlide = AUTH_SLIDES[slideIdx]
+  const bgUrl = `${import.meta.env.BASE_URL}assets/${
+    isDark ? 'bg_dark.webp' : 'bg_light.webp'
+  }`
 
   return (
-    <div className='grid min-h-svh w-full grid-cols-1 bg-[var(--surface)] lg:grid-cols-[minmax(420px,45%)_minmax(0,1fr)]'>
-      {/* 左侧：深色产品能力遥测展台 */}
-      <aside className='gf-auth-showcase relative hidden flex-col justify-between overflow-hidden px-11 py-9 text-slate-200 lg:flex'>
-        <div className='flex items-center gap-2.5'>
-          <span className='grid size-[34px] place-items-center rounded-[10px] bg-primary text-white shadow-[0_8px_20px_-4px_color-mix(in_srgb,var(--primary)_55%,transparent)]'>
-            <Sparkles className='size-[17px]' />
-          </span>
-          <div>
-            <div className='text-[15px] font-medium tracking-[-0.01em] text-white'>
-              星辰发 Getfa
-            </div>
-            <div className='font-mono text-[11px] text-slate-400'>
-              MATRIX &amp; CONTENT ENGINE
-            </div>
-          </div>
-        </div>
+    <div className='flex min-h-svh w-full bg-[var(--surface)]'>
+      {/* 左舞台（桌面端 65vw，<=1600px 60vw，<=1180px 隐藏）：三层建筑背景 + 瑞士左对齐大字报轮播 */}
+      <aside
+        onMouseEnter={() => setPauseCarousel(true)}
+        onMouseLeave={() => setPauseCarousel(false)}
+        style={
+          {
+            '--gf-auth-bg': `url("${bgUrl}")`,
+          } as React.CSSProperties
+        }
+        className='gf-login-left-stage flex min-h-svh w-[65vw] shrink-0 items-center justify-center border-e border-[var(--surface-border)] p-[clamp(64px,7vw,120px)] max-[1600px]:w-[60vw] max-[1600px]:p-[clamp(56px,6vw,96px)] max-[1180px]:hidden'
+      >
+        <div className='gf-architectural-grid' aria-hidden='true' />
 
-        <div className='my-auto w-full max-w-[500px] -translate-y-2'>
-          <div className='mb-5 text-[25px] leading-[35px] font-medium tracking-[-0.015em] text-white'>
-            企业级内容生成与全矩阵同步分发平台
-          </div>
-
-          <div className='space-y-3.5 rounded-[14px] border border-white/10 bg-white/[0.045] p-6 shadow-[0_24px_48px_-16px_rgba(0,0,0,0.45)] backdrop-blur-md'>
-            <div className='flex items-center justify-between'>
-              <span className='text-[13px] text-slate-300'>
-                跨平台实时分发吞吐
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Link
+              to='/'
+              className='absolute top-5 start-[26px] z-[2] inline-flex items-center gap-[11px] rounded-[10px] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]'
+            >
+              <span className='grid size-10 place-items-center rounded-[11px] bg-primary text-white shadow-[0_8px_20px_-4px_color-mix(in_srgb,var(--primary)_46%,transparent)]'>
+                <Sparkles className='size-[19px] stroke-[1.75]' />
               </span>
-              <span className='rounded-full bg-[#2dd4aa]/12 px-2 py-0.5 font-mono text-xs text-[#2dd4aa]'>
-                ● 98.4% 投递成功
+              <span className='text-[20px] font-normal tracking-[-0.01em] text-[var(--login-logo-color)]'>
+                星辰发
               </span>
-            </div>
+            </Link>
+          </TooltipTrigger>
+          <TooltipContent side='bottom'>进入总管理后台工作台预览</TooltipContent>
+        </Tooltip>
 
-            <div className='grid grid-cols-3 gap-2.5'>
-              {[
-                { k: '自媒体矩阵', v: '14 平台' },
-                { k: 'CMS 官网直连', v: '毫秒回执' },
-                { k: '全局模型池', v: '4 路双活' },
-              ].map((m) => (
-                <div
-                  key={m.k}
-                  className='rounded-[8px] border border-white/[0.07] bg-white/[0.04] px-3 py-2.5'
-                >
-                  <div className='text-[11px] text-slate-400'>{m.k}</div>
-                  <div className='mt-0.5 font-mono text-lg font-medium text-white tabular-nums'>
-                    {m.v}
-                  </div>
-                </div>
-              ))}
-            </div>
+        <div className='relative z-[1] w-[min(100%,672px)] text-start'>
+          <span className='mb-6 block text-xs leading-[1.4] font-medium tracking-[0.18em] text-primary uppercase'>
+            {currentSlide.kicker}
+          </span>
 
-            <div className='flex flex-wrap gap-1.5'>
-              {[
-                '微信公众号',
-                '小红书专业号',
-                '抖音企业号',
-                '百家号',
-                '知乎专栏',
-                'PBootCMS / WordPress',
-              ].map((ch) => (
-                <span
-                  key={ch}
-                  className='inline-flex h-[26px] items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.06] px-2.5 text-xs text-slate-300'
-                >
-                  <i className='size-1.5 rounded-full bg-[#377dff]' />
-                  {ch}
-                </span>
-              ))}
-            </div>
+          <div
+            key={slideIdx}
+            className={cn(
+              slideDir === 'right' ? 'gf-tab-enter-right' : 'gf-tab-enter-left'
+            )}
+          >
+            <h1 className='max-w-[640px] text-[clamp(38px,2.9vw,44px)] leading-[1.18] font-medium tracking-[-0.02em] text-balance text-[var(--login-title-color)]'>
+              {currentSlide.title}
+            </h1>
+            <p className='mt-[22px] max-w-[540px] text-[17px] leading-[1.8] font-normal text-[var(--login-body-color)]'>
+              {currentSlide.desc}
+            </p>
           </div>
-        </div>
 
-        <div className='flex flex-wrap gap-4.5 text-xs text-slate-400'>
-          <span className='inline-flex items-center gap-1.5'>
-            <ShieldCheck className='size-3.5' />双 Realm 认证物理隔离
-          </span>
-          <span className='inline-flex items-center gap-1.5'>
-            <Lock className='size-3.5' />AES-256-GCM 凭据加密
-          </span>
-          <span className='inline-flex items-center gap-1.5'>
-            <Coins className='size-3.5' />行锁幂等算力账本
-          </span>
+          <div
+            role='tablist'
+            aria-label='后台核心能力概览'
+            className='flex items-center gap-3.5 pt-8'
+          >
+            {AUTH_SLIDES.map((s, idx) => {
+              const selected = idx === slideIdx
+              return (
+                <button
+                  key={s.kicker}
+                  type='button'
+                  role='tab'
+                  aria-selected={selected}
+                  aria-label={`能力概览 ${idx + 1}：${s.title}`}
+                  onClick={() => {
+                    if (idx === slideIdx) return
+                    setSlideDir(idx > slideIdx ? 'right' : 'left')
+                    setSlideIdx(idx)
+                  }}
+                  className={cn(
+                    'block h-1 rounded-full transition-[width,background-color] duration-200',
+                    selected
+                      ? 'w-12 bg-primary'
+                      : 'w-4 bg-[#c0c7d6] hover:bg-[color-mix(in_srgb,var(--primary)_45%,#c0c7d6)] dark:bg-white/22'
+                  )}
+                />
+              )
+            })}
+          </div>
         </div>
       </aside>
 
-      {/* 右侧：纯净认证舞台 */}
-      <section className='relative flex min-h-svh flex-col bg-[var(--surface)]'>
-        <header className='flex items-center justify-end gap-2 px-6 pt-6 pb-3 sm:px-10'>
-          <ThemeSwitch />
-          <Button variant='outline' size='sm' asChild>
-            <Link to='/'>
-              返回工作台
-              <ChevronRight className='size-3.5' />
-            </Link>
-          </Button>
-        </header>
+      {/* 右舞台：封闭式 RBAC + TOTP 双因素总控认证（零公开注册入口） */}
+      <section className='relative flex min-h-svh flex-1 flex-col bg-[var(--surface)]'>
+        <header className='absolute inset-x-0 top-[18px] z-[5] flex items-center justify-end gap-1.5 px-6 max-[1180px]:justify-between'>
+          <Link
+            to='/'
+            className='hidden items-center gap-2.5 text-base font-medium text-foreground max-[1180px]:inline-flex'
+          >
+            <span className='grid size-8 place-items-center rounded-[9px] bg-primary text-white'>
+              <Sparkles className='size-4 stroke-[1.75]' />
+            </span>
+            <span>星辰发 Getfa</span>
+          </Link>
 
-        <div className='flex flex-1 items-center justify-center px-6 pt-4 pb-9'>
-          <div className='w-full max-w-[396px]'>
-            {/* 认证域切换器 */}
-            <div className='mb-4'>
-              <div className='mb-3.5 flex items-center justify-between gap-2'>
-                <div
-                  role='group'
-                  aria-label='切换认证域'
-                  className='inline-flex h-[30px] items-center rounded-[8px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-0.5'
-                >
+          <div className='flex items-center gap-1.5'>
+            <div
+              role='group'
+              aria-label='快捷切换品牌主色'
+              className='inline-flex h-8 items-center gap-[5px] rounded-full border border-transparent px-2 transition-colors hover:border-[var(--surface-border)] hover:bg-[var(--surface-muted)]'
+            >
+              {PRIMARY_PRESETS.slice(0, 5).map((color) => {
+                const active = primary.toUpperCase() === color
+                return (
                   <button
+                    key={color}
                     type='button'
-                    aria-pressed={isMember}
-                    onClick={() => handleRealmChange('client')}
+                    aria-pressed={active}
+                    aria-label={`切换主色 ${color}`}
+                    onClick={() => setPrimary(color)}
+                    style={{ backgroundColor: color }}
                     className={cn(
-                      'h-full rounded-[6px] px-3 text-[13px] transition-colors',
-                      isMember
-                        ? 'bg-[var(--surface)] font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.07)]'
-                        : 'text-[var(--foreground-tertiary)] hover:text-foreground'
+                      'size-[13px] rounded-full transition-[transform,opacity,box-shadow] duration-100',
+                      active
+                        ? 'opacity-100 shadow-[0_0_0_2px_var(--surface),0_0_0_3.5px_var(--primary)]'
+                        : 'opacity-72 hover:scale-115 hover:opacity-100'
                     )}
-                  >
-                    会员工作台 · Client
-                  </button>
-                  <button
-                    type='button'
-                    aria-pressed={!isMember}
-                    onClick={() => handleRealmChange('admin')}
-                    className={cn(
-                      'h-full rounded-[6px] px-3 text-[13px] transition-colors',
-                      !isMember
-                        ? 'bg-[var(--surface)] font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.07)]'
-                        : 'text-[var(--foreground-tertiary)] hover:text-foreground'
-                    )}
-                  >
-                    总控后台 · Admin
-                  </button>
-                </div>
-                <span className='text-xs text-[var(--foreground-tertiary)]'>
-                  {isMember ? '桌面端租约支持' : '@AdminOnly 隔离'}
-                </span>
-              </div>
-
-              <h1 className='text-[22px] leading-[30px] font-medium tracking-[-0.015em] text-foreground'>
-                {isMember ? '欢迎登录星辰发会员中心' : '星辰发总管理后台认证'}
-              </h1>
+                  />
+                )
+              })}
             </div>
 
-            <Tabs
-              value={method}
-              onValueChange={(v) => {
-                setMethod(v as typeof method)
-                setFieldError(null)
-              }}
-              className='gap-5'
-            >
-              <TabsList variant='underline'>
-                <TabsTrigger value='pwd'>
-                  {isMember ? '账号密码登录' : '管理员密码'}
-                </TabsTrigger>
-                {isMember ? (
-                  <TabsTrigger value='sms'>手机验证码登录</TabsTrigger>
-                ) : (
-                  <TabsTrigger value='totp'>双因素动态码</TabsTrigger>
-                )}
-              </TabsList>
-
-              <form onSubmit={handleSubmit} noValidate>
-                <TabsContent value='pwd' className='space-y-4'>
-                  <div>
-                    <div className='mb-1.5 flex items-center justify-between text-[13px] text-[var(--foreground-secondary)]'>
-                      <label htmlFor='au-acc'>
-                        {isMember
-                          ? '会员账号 / 手机号 / 企业邮箱'
-                          : '管理员专属账号'}
-                      </label>
-                    </div>
-                    <div className='relative flex items-center'>
-                      <User className='pointer-events-none absolute start-3 size-4 text-[var(--foreground-muted)]' />
-                      <Input
-                        id='au-acc'
-                        size='lg'
-                        autoComplete='username'
-                        value={isMember ? account : adminAccount}
-                        onChange={(e) =>
-                          isMember
-                            ? setAccount(e.target.value)
-                            : setAdminAccount(e.target.value)
-                        }
-                        placeholder={
-                          isMember
-                            ? '请输入手机号、@账号或邮箱'
-                            : '请输入管理员账号'
-                        }
-                        className='ps-9'
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className='mb-1.5 flex items-center justify-between text-[13px] text-[var(--foreground-secondary)]'>
-                      <label htmlFor='au-pwd'>登录密码</label>
-                      {capsLock && (
-                        <Badge
-                          variant='warning'
-                          className='h-[18px] px-1.5 text-[11px]'
-                        >
-                          大写锁定已开启
-                        </Badge>
-                      )}
-                    </div>
-                    <PasswordInput
-                      id='au-pwd'
-                      size='lg'
-                      autoComplete='current-password'
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      onCapsLockChange={setCapsLock}
-                      leadingIcon={<Lock className='size-4' />}
-                      placeholder='请输入不少于 6 位登录密码'
-                    />
-                  </div>
-                </TabsContent>
-
-                <TabsContent value='sms' className='space-y-4'>
-                  <div>
-                    <div className='mb-1.5 flex items-center justify-between text-[13px] text-[var(--foreground-secondary)]'>
-                      <label htmlFor='au-phone'>绑定手机号码</label>
-                      <span className='font-mono text-xs text-[var(--foreground-muted)]'>
-                        +86 中国大陆
-                      </span>
-                    </div>
-                    <div className='relative flex items-center'>
-                      <Phone className='pointer-events-none absolute start-3 size-4 text-[var(--foreground-muted)]' />
-                      <Input
-                        id='au-phone'
-                        size='lg'
-                        inputMode='tel'
-                        maxLength={11}
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder='请输入 11 位手机号'
-                        className='ps-9 font-mono tabular-nums'
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className='mb-1.5 flex items-center justify-between text-[13px] text-[var(--foreground-secondary)]'>
-                      <span>6 位短信验证码</span>
-                    </div>
-                    <div className='flex items-center justify-between gap-2'>
-                      <InputOTP
-                        maxLength={6}
-                        value={smsCode}
-                        onChange={setSmsCode}
-                      >
-                        <InputOTPGroup>
-                          {[0, 1, 2, 3, 4, 5].map((idx) => (
-                            <InputOTPSlot
-                              key={idx}
-                              index={idx}
-                              className='h-10 w-10 font-mono tabular-nums'
-                            />
-                          ))}
-                        </InputOTPGroup>
-                      </InputOTP>
-                      <Button
-                        type='button'
-                        variant='outline'
-                        size='lg'
-                        className='w-[116px] shrink-0 px-2.5 text-[13px] tabular-nums'
-                        disabled={smsLeft > 0}
-                        onClick={handleSendSms}
-                      >
-                        {smsLeft > 0 ? `${smsLeft}s 后重发` : '获取验证码'}
-                      </Button>
-                    </div>
-                  </div>
-                </TabsContent>
-
-                <TabsContent value='totp' className='space-y-4'>
-                  <div>
-                    <div className='mb-1.5 flex items-center justify-between text-[13px] text-[var(--foreground-secondary)]'>
-                      <label htmlFor='au-totp-acc'>管理员账号</label>
-                    </div>
-                    <div className='relative flex items-center'>
-                      <User className='pointer-events-none absolute start-3 size-4 text-[var(--foreground-muted)]' />
-                      <Input
-                        id='au-totp-acc'
-                        size='lg'
-                        value={adminAccount}
-                        onChange={(e) => setAdminAccount(e.target.value)}
-                        placeholder='请输入管理员账号'
-                        className='ps-9'
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className='mb-1.5 flex items-center justify-between text-[13px] text-[var(--foreground-secondary)]'>
-                      <span>TOTP 身份验证器动态码</span>
-                      <span className='text-xs text-[var(--foreground-muted)]'>
-                        每 30s 刷新
-                      </span>
-                    </div>
-                    <InputOTP
-                      maxLength={6}
-                      value={totpCode}
-                      onChange={setTotpCode}
-                    >
-                      <InputOTPGroup className='w-full'>
-                        {[0, 1, 2, 3, 4, 5].map((idx) => (
-                          <InputOTPSlot
-                            key={idx}
-                            index={idx}
-                            className='h-10 flex-1 font-mono text-base tabular-nums'
-                          />
-                        ))}
-                      </InputOTPGroup>
-                    </InputOTP>
-                  </div>
-                </TabsContent>
-
-                {fieldError && (
-                  <p className='mt-2.5 text-xs text-[var(--danger-fg)]'>
-                    {fieldError}
-                  </p>
-                )}
-
-                <div className='mt-3.5 flex items-center justify-between'>
-                  <label className='inline-flex cursor-pointer items-center gap-2 text-[13px] text-foreground'>
-                    <Checkbox
-                      checked={remember}
-                      onCheckedChange={(v) => setRemember(!!v)}
-                    />
-                    记住登录账号
-                  </label>
-
-                  {isMember ? (
-                    <button
-                      type='button'
-                      onClick={() => setForgotOpen(true)}
-                      className='text-[13px] text-primary hover:underline'
-                    >
-                      忘记密码？
-                    </button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type='button'
+                  onClick={toggleTheme}
+                  aria-label='切换明暗主题'
+                  className='inline-grid size-8 place-items-center rounded-[8px] text-[var(--foreground-tertiary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-foreground active:scale-[0.95]'
+                >
+                  {isDark ? (
+                    <Sun className='size-[17px] stroke-[1.75]' />
                   ) : (
-                    <span className='text-xs text-[var(--foreground-muted)]'>
-                      终端客户账号禁止由此登录
+                    <Moon className='size-[17px] stroke-[1.75]' />
+                  )}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>切换明暗主题</TooltipContent>
+            </Tooltip>
+          </div>
+        </header>
+
+        <div className='flex flex-1 items-center justify-center px-7 pt-14 pb-9'>
+          <div className='w-full max-w-[420px]'>
+            <div className='mb-[22px]'>
+              <h2 className='text-[30px] leading-[38px] font-medium tracking-[-0.02em] text-foreground'>
+                欢迎回来
+              </h2>
+              <p className='mt-2 text-[14px] leading-[22px] text-[var(--foreground-tertiary)]'>
+                {method === 'pwd'
+                  ? '输入管理员账号和密码登录总控后台'
+                  : '通过管理员凭据与 TOTP 身份验证器 6 位动态安全码登录'}
+              </p>
+            </div>
+
+            <Tabs value={method} onValueChange={handleMethodChange}>
+              <TabsList
+                variant='underline'
+                aria-label='管理员认证方式'
+                className='mb-[22px] w-full'
+              >
+                <TabsTrigger value='pwd'>账号密码登录</TabsTrigger>
+                <TabsTrigger value='totp'>双因素动态码</TabsTrigger>
+              </TabsList>
+            </Tabs>
+
+            <form onSubmit={onSubmit} noValidate autoComplete='on'>
+              <div
+                key={method}
+                className={cn(
+                  'space-y-4',
+                  tabDir === 'right'
+                    ? 'gf-tab-enter-right'
+                    : 'gf-tab-enter-left'
+                )}
+              >
+                {/* 管理员账号 */}
+                <div>
+                  <div className='group/field relative flex items-center'>
+                    <span className='pointer-events-none absolute start-[13px] top-1/2 -translate-y-1/2 text-[var(--foreground-muted)] transition-colors duration-150 group-focus-within/field:text-primary'>
+                      <User className='size-4 stroke-[1.75]' />
                     </span>
+                    <input
+                      type='text'
+                      autoComplete='username'
+                      aria-label='管理员账号'
+                      aria-invalid={Boolean(form.formState.errors.account)}
+                      placeholder='请输入管理员账号（如 admin@getfa.cn）'
+                      {...form.register('account')}
+                      className='h-10 w-full rounded-[8px] border border-[var(--input)] bg-[var(--surface)] ps-[38px] pe-3.5 text-[14px] text-foreground transition-[border-color,box-shadow] duration-150 outline-none placeholder:text-[var(--foreground-muted)] hover:border-[var(--border-strong)] focus:border-primary focus:ring-3 focus:ring-[var(--ring)] aria-invalid:border-[var(--danger)]'
+                    />
+                  </div>
+                  {form.formState.errors.account && (
+                    <p className='mt-1.5 text-xs text-[var(--danger-fg)]'>
+                      {form.formState.errors.account.message}
+                    </p>
                   )}
                 </div>
 
-                <Button
-                  type='submit'
-                  size='lg'
-                  loading={submitting}
-                  className='mt-5 w-full'
-                >
-                  {isMember ? '登录会员工作台' : '进入总管理后台'}
-                </Button>
-              </form>
-            </Tabs>
+                {/* 登录密码 + 显隐切换 + CapsLock 大写锁定告警 */}
+                <div>
+                  <div className='group/field relative flex items-center'>
+                    <span className='pointer-events-none absolute start-[13px] top-1/2 -translate-y-1/2 text-[var(--foreground-muted)] transition-colors duration-150 group-focus-within/field:text-primary'>
+                      <Lock className='size-4 stroke-[1.75]' />
+                    </span>
+                    <input
+                      type={showPwd ? 'text' : 'password'}
+                      autoComplete='current-password'
+                      aria-label='登录密码'
+                      aria-invalid={Boolean(form.formState.errors.password)}
+                      placeholder='请输入登录密码'
+                      onKeyUp={handleCheckCaps}
+                      onKeyDown={handleCheckCaps}
+                      {...form.register('password')}
+                      className='h-10 w-full rounded-[8px] border border-[var(--input)] bg-[var(--surface)] ps-[38px] pe-10 text-[14px] text-foreground transition-[border-color,box-shadow] duration-150 outline-none placeholder:text-[var(--foreground-muted)] hover:border-[var(--border-strong)] focus:border-primary focus:ring-3 focus:ring-[var(--ring)] aria-invalid:border-[var(--danger)]'
+                    />
+                    <button
+                      type='button'
+                      onClick={() => setShowPwd((v) => !v)}
+                      aria-label={showPwd ? '隐藏密码' : '显示密码'}
+                      className='absolute end-1.5 inline-grid size-7 place-items-center rounded-[6px] text-[var(--foreground-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-foreground'
+                    >
+                      {showPwd ? (
+                        <EyeOff className='size-4 stroke-[1.75]' />
+                      ) : (
+                        <Eye className='size-4 stroke-[1.75]' />
+                      )}
+                    </button>
+                  </div>
+                  {capsLock && (
+                    <p className='mt-1.5 text-xs text-[var(--warning-fg)]'>
+                      大写锁定（CapsLock）已开启，请注意密码大小写
+                    </p>
+                  )}
+                  {form.formState.errors.password && (
+                    <p className='mt-1.5 text-xs text-[var(--danger-fg)]'>
+                      {form.formState.errors.password.message}
+                    </p>
+                  )}
+                </div>
 
-            {/* 一键填入演示账号 */}
-            <div className='my-4 flex items-center gap-3 text-xs text-[var(--foreground-muted)] before:h-px before:flex-1 before:bg-[var(--row-border)] after:h-px after:flex-1 after:bg-[var(--row-border)]'>
-              一键填入演示账号
-            </div>
+                {/* 分支 1：图形验证码（124×40 多色矢量贝塞尔曲线 SVG） */}
+                {method === 'pwd' ? (
+                  <div>
+                    <div className='grid grid-cols-[minmax(0,1fr)_124px] items-start gap-3'>
+                      <div className='group/field relative flex items-center'>
+                        <span className='pointer-events-none absolute start-[13px] top-1/2 -translate-y-1/2 text-[var(--foreground-muted)] transition-colors duration-150 group-focus-within/field:text-primary'>
+                          <Shield className='size-4 stroke-[1.75]' />
+                        </span>
+                        <input
+                          type='text'
+                          maxLength={6}
+                          autoComplete='off'
+                          aria-label='图形验证码'
+                          aria-invalid={Boolean(form.formState.errors.captcha)}
+                          placeholder='请输入验证码'
+                          {...form.register('captcha')}
+                          className='h-10 w-full rounded-[8px] border border-[var(--input)] bg-[var(--surface)] ps-[38px] pe-3.5 font-mono text-[14px] tracking-wider text-foreground uppercase transition-[border-color,box-shadow] duration-150 outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-[var(--foreground-muted)] hover:border-[var(--border-strong)] focus:border-primary focus:ring-3 focus:ring-[var(--ring)] aria-invalid:border-[var(--danger)]'
+                        />
+                      </div>
 
-            <div className='grid grid-cols-2 gap-2'>
-              {demoAccounts.map((item) => (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type='button'
+                            onClick={handleRefreshCaptcha}
+                            aria-label={`点击刷新图形验证码（当前 ${captcha.code}）`}
+                            className='grid h-10 w-[124px] place-items-center overflow-hidden rounded-[8px] border border-[var(--input)] bg-white transition-[border-color,transform] duration-150 hover:border-[color-mix(in_srgb,var(--primary)_52%,var(--input))] active:scale-[0.985] dark:border-white/12 dark:bg-[#151821]'
+                          >
+                            <svg
+                              width='124'
+                              height='40'
+                              viewBox='0 0 124 40'
+                              role='img'
+                              aria-label={`图形验证码 ${captcha.code}`}
+                            >
+                              <path
+                                d='M9 24 C 28 13, 46 30, 67 22 S 101 13, 116 24'
+                                stroke='#3b7cff'
+                                strokeWidth='1.3'
+                                fill='none'
+                                opacity='0.44'
+                              />
+                              <path
+                                d='M13 16 C 31 26, 45 9, 62 18 S 94 33, 113 14'
+                                stroke='#18cdb7'
+                                strokeWidth='1.15'
+                                fill='none'
+                                opacity='0.4'
+                              />
+                              <path
+                                d='M16 29 C 40 23, 70 34, 108 28'
+                                stroke='#ffae1a'
+                                strokeWidth='1.1'
+                                fill='none'
+                                opacity='0.38'
+                              />
+                              {captcha.glyphs.map((g, idx) => (
+                                <text
+                                  key={`${g.ch}-${idx}`}
+                                  x={g.x}
+                                  y={28}
+                                  transform={`rotate(${g.rot} ${g.x} 26)`}
+                                  fontFamily='Geist Mono, Inter, sans-serif'
+                                  fontSize='21'
+                                  fontWeight='500'
+                                  letterSpacing='1.2'
+                                  fill={g.color}
+                                  stroke={
+                                    isDark
+                                      ? 'rgba(12, 14, 20, 0.72)'
+                                      : '#ffffff'
+                                  }
+                                  strokeWidth='0.6'
+                                  paintOrder='stroke'
+                                >
+                                  {g.ch}
+                                </text>
+                              ))}
+                            </svg>
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent>点击刷新图形验证码</TooltipContent>
+                      </Tooltip>
+                    </div>
+                    {form.formState.errors.captcha && (
+                      <p className='mt-1.5 text-xs text-[var(--danger-fg)]'>
+                        {form.formState.errors.captcha.message}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  /* 分支 2：6 位双因素动态安全码 + 实时 30s 倒计时胶囊 */
+                  <div>
+                    <div className='group/field relative flex items-center'>
+                      <span className='pointer-events-none absolute start-[13px] top-1/2 -translate-y-1/2 text-[var(--foreground-muted)] transition-colors duration-150 group-focus-within/field:text-primary'>
+                        <KeyRound className='size-4 stroke-[1.75]' />
+                      </span>
+                      <input
+                        type='text'
+                        inputMode='numeric'
+                        maxLength={6}
+                        autoComplete='one-time-code'
+                        aria-label='6 位双因素动态安全码'
+                        aria-invalid={Boolean(form.formState.errors.totp)}
+                        placeholder='6 位动态安全码'
+                        {...form.register('totp', {
+                          onChange: () => setTotpAutoFill(false),
+                        })}
+                        className='h-10 w-full rounded-[8px] border border-[var(--input)] bg-[var(--surface)] ps-[38px] pe-[96px] font-mono text-[14px] tracking-[0.18em] text-foreground tabular-nums transition-[border-color,box-shadow] duration-150 outline-none placeholder:font-sans placeholder:tracking-normal placeholder:text-[var(--foreground-muted)] hover:border-[var(--border-strong)] focus:border-primary focus:ring-3 focus:ring-[var(--ring)] aria-invalid:border-[var(--danger)]'
+                      />
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <button
+                            type='button'
+                            onClick={() => {
+                              setTotpAutoFill(true)
+                              form.setValue('totp', liveTotp, {
+                                shouldValidate: true,
+                              })
+                              appMessage.info(`已同步当前动态码 ${liveTotp}`)
+                            }}
+                            className={cn(
+                              'absolute end-[7px] top-1/2 inline-flex h-6 -translate-y-1/2 items-center rounded-[4px] px-2 font-mono text-[11px] tabular-nums transition-colors select-none',
+                              totpRemain <= 5
+                                ? 'bg-[var(--warning-bg)] text-[var(--warning-fg)]'
+                                : 'bg-[var(--primary-subtle)] text-primary'
+                            )}
+                          >
+                            {totpRemain}s 更新
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          Authenticator 每 30 秒轮换一次（点击可填入当前演示码{' '}
+                          {liveTotp}）
+                        </TooltipContent>
+                      </Tooltip>
+                    </div>
+                    {form.formState.errors.totp && (
+                      <p className='mt-1.5 text-xs text-[var(--danger-fg)]'>
+                        {form.formState.errors.totp.message}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className='mt-[18px] flex items-center justify-between'>
+                <label className='inline-flex cursor-pointer items-center gap-2 text-[13px] text-[var(--foreground-secondary)] select-none'>
+                  <Checkbox
+                    checked={remember}
+                    onCheckedChange={(v) => setRemember(Boolean(v))}
+                  />
+                  <span>记住登录账号</span>
+                </label>
+
                 <button
-                  key={item.acc}
                   type='button'
-                  onClick={() => {
-                    if (method === 'sms') setMethod('pwd')
-                    if (isMember) setAccount(item.acc)
-                    else setAdminAccount(item.acc)
-                    appMessage.info(
-                      `已填入演示凭据：${item.name}（${item.role}）`
-                    )
-                  }}
-                  className='flex flex-col gap-0.5 rounded-[8px] border border-[var(--surface-border)] bg-[var(--surface-muted)] px-3 py-2 text-start transition-[border-color,background-color,transform] duration-150 hover:border-[var(--primary-light-6)] hover:bg-[var(--surface)] active:scale-[0.985]'
+                  onClick={() => setForgotOpen(true)}
+                  className='text-[13px] font-medium text-primary hover:underline'
                 >
-                  <span className='text-xs font-medium text-[var(--foreground-strong)]'>
-                    {item.title}
-                  </span>
-                  <span className='truncate font-mono text-xs text-[var(--foreground-muted)]'>
-                    {item.acc}
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            {isMember && (
-              <div className='mt-5 flex items-center justify-center gap-1 text-[13px] text-[var(--foreground-tertiary)]'>
-                <span>还没有星辰发企业会员账号？</span>
-                <button
-                  type='button'
-                  onClick={() => setTrialOpen(true)}
-                  className='text-primary hover:underline'
-                >
-                  申请 7 天免费试用 →
+                  忘记密码？
                 </button>
               </div>
-            )}
+
+              <Button
+                type='submit'
+                size='lg'
+                loading={submitting}
+                className='mt-[26px] h-10 w-full text-[14px]'
+              >
+                {submitting ? '正在校验管理员权限快照...' : '登录'}
+              </Button>
+            </form>
           </div>
         </div>
       </section>
 
-      {/* 找回密码弹窗 */}
+      {/* 封闭式 RBAC 凭据安全重置指引弹窗（严禁提供外部自助注册或邮件越权找回） */}
       <Dialog open={forgotOpen} onOpenChange={setForgotOpen}>
         <DialogContent size='sm'>
           <DialogHeader>
-            <DialogTitle>找回会员登录密码</DialogTitle>
+            <DialogTitle>管理员凭据与双因素重置指引</DialogTitle>
           </DialogHeader>
-          <div className='grid grid-cols-1 gap-2 pt-1 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center sm:gap-3'>
-            <Label
-              htmlFor='fp-acc'
-              className='text-[13px] font-normal text-[var(--foreground-secondary)]'
-            >
-              绑定手机/邮箱 <span className='text-[var(--danger-fg)]'>*</span>
-            </Label>
-            <Input
-              id='fp-acc'
-              defaultValue={account}
-              placeholder='输入绑定手机号或企业邮箱'
-            />
-          </div>
-          <DialogFooter className='border-t border-[var(--row-border)] pt-3.5'>
+
+          <Alert variant='primary'>
+            <StatusIcon tone='primary' size={17} />
+            <div>
+              <AlertTitle>总控后台采用封闭式账号治理体系</AlertTitle>
+              <AlertDescription>
+                出于生产环境与行锁算力账本安全要求，总管理后台不开放外部自助注册或邮件越权找回。如需重置登录密码、解绑
+                TOTP 验证器或吊销异常会话，请联系超级管理员在「权限与超管治理 →
+                管理员管理」中签发一次性重置凭据。
+              </AlertDescription>
+            </div>
+          </Alert>
+
+          <DialogFooter>
             <Button
               type='button'
-              variant='outline'
               size='sm'
               onClick={() => setForgotOpen(false)}
             >
-              取消
-            </Button>
-            <Button
-              type='button'
-              size='sm'
-              onClick={() => {
-                setForgotOpen(false)
-                appMessage.success('密码重置验证链接已发送，请查收')
-              }}
-            >
-              发送重置链接
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* 7 天免费试用申请弹窗 */}
-      <Dialog open={trialOpen} onOpenChange={setTrialOpen}>
-        <DialogContent size='sm'>
-          <DialogHeader>
-            <DialogTitle>申请星辰发企业会员 7 天试用</DialogTitle>
-          </DialogHeader>
-          <div className='space-y-3.5 pt-1'>
-            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center sm:gap-3'>
-              <Label
-                htmlFor='rg-co'
-                className='text-[13px] font-normal text-[var(--foreground-secondary)]'
-              >
-                企业名称 <span className='text-[var(--danger-fg)]'>*</span>
-              </Label>
-              <Input
-                id='rg-co'
-                value={trialCompany}
-                onChange={(e) => setTrialCompany(e.target.value)}
-                placeholder='营业执照企业全称'
-              />
-            </div>
-            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center sm:gap-3'>
-              <Label
-                htmlFor='rg-ph'
-                className='text-[13px] font-normal text-[var(--foreground-secondary)]'
-              >
-                联系人手机 <span className='text-[var(--danger-fg)]'>*</span>
-              </Label>
-              <Input
-                id='rg-ph'
-                value={trialPhone}
-                onChange={(e) => setTrialPhone(e.target.value)}
-                placeholder='11 位手机号（用于接收开通通知）'
-                className='font-mono tabular-nums'
-              />
-            </div>
-          </div>
-          <DialogFooter className='border-t border-[var(--row-border)] pt-3.5'>
-            <Button
-              type='button'
-              variant='outline'
-              size='sm'
-              onClick={() => setTrialOpen(false)}
-            >
-              取消
-            </Button>
-            <Button
-              type='button'
-              size='sm'
-              onClick={() => {
-                setTrialOpen(false)
-                appNotify.success(
-                  '试用申请已提交',
-                  '体验配额（2,000 点算力 + 3 自媒体号）已自动开通'
-                )
-              }}
-            >
-              立即开通试用
+              我已知晓
             </Button>
           </DialogFooter>
         </DialogContent>

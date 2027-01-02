@@ -5,10 +5,12 @@ import { appMessage, appNotify } from '@/lib/feedback'
 import { cn } from '@/lib/utils'
 import { useMockStore } from '@/mocks/mock-db'
 import { ConfigDrawer } from '@/components/config-drawer'
+import { SystemBanner } from '@/components/layout/system-banner'
 import { triggerNavigationProgress } from '@/components/navigation-progress'
 import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Search } from '@/components/search'
 import { ThemeSwitch } from '@/components/theme-switch'
+import { useSystemBannerStore } from '@/stores/system-banner-store'
 import { Badge } from '@/components/ui/badge'
 import {
   Popover,
@@ -33,6 +35,7 @@ export function TopBar({
 }) {
   const [spinning, setSpinning] = useState(false)
   const [bellOpen, setBellOpen] = useState(false)
+  const showBanner = useSystemBannerStore((s) => s.showBanner)
 
   const pendingApprovals = useMockStore(
     (s) => s.approvals.filter((a) => a.status === 'pending').length
@@ -59,7 +62,8 @@ export function TopBar({
     (pendingApprovals > 0 ? 1 : 0) + (primaryBudgetPct >= 80 ? 1 : 0) + 1
 
   return (
-    <header className='sticky top-0 z-[20] flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--surface-border)] bg-[color-mix(in_srgb,var(--surface)_92%,transparent)] px-5 backdrop-blur-md max-md:px-4'>
+    <>
+      <header className='sticky top-0 z-[20] flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--surface-border)] bg-[color-mix(in_srgb,var(--surface)_92%,transparent)] px-5 backdrop-blur-md max-md:px-4'>
       {/* 左侧：折叠侧栏 + 刷新视图 + 分隔线 + 全站唯一当前页标题锚点面包屑 */}
       <div className='flex min-w-0 items-center gap-1'>
         <Tooltip>
@@ -178,19 +182,36 @@ export function TopBar({
               </Link>
             </div>
 
-            <button
-              type='button'
-              onClick={() => {
-                setBellOpen(false)
-                appNotify.info(
-                  `${alertCount} 条待处理平台提醒`,
-                  `实名认证 ${pendingApprovals} 条待审 · 通道「DeepSeek-主」日预算已用 ${primaryBudgetPct}%`
-                )
-              }}
-              className='mt-2 w-full rounded-[6px] bg-[var(--surface-muted)] py-1.5 text-center text-xs text-primary transition-colors hover:bg-[var(--primary-subtle)]'
-            >
-              发送至右上角系统通知卡预览
-            </button>
+            <div className='mt-2 grid grid-cols-2 gap-1.5'>
+              <button
+                type='button'
+                onClick={() => {
+                  setBellOpen(false)
+                  appNotify.info(
+                    `${alertCount} 条待处理平台提醒`,
+                    `实名认证 ${pendingApprovals} 条待审 · 通道「DeepSeek-主」日预算已用 ${primaryBudgetPct}%`
+                  )
+                }}
+                className='rounded-[6px] bg-[var(--surface-muted)] px-2 py-1.5 text-center text-xs text-primary transition-colors hover:bg-[var(--primary-subtle)]'
+              >
+                右上角通知卡预览
+              </button>
+              <button
+                type='button'
+                onClick={() => {
+                  setBellOpen(false)
+                  showBanner({
+                    kind: 'warning',
+                    text: `全局大模型共享池单日消耗已达 ${primaryBudgetPct}%（¥1,984 / ¥2,400），达到 100% 将自动切流至冷却备路。`,
+                    actionText: '前往通道治理',
+                    actionUrl: '/ai-models',
+                  })
+                }}
+                className='rounded-[6px] bg-[var(--warning-bg)] px-2 py-1.5 text-center text-xs text-[var(--warning-fg)] transition-colors hover:opacity-90'
+              >
+                挂载页顶预警横幅
+              </button>
+            </div>
           </PopoverContent>
         </Popover>
 
@@ -204,6 +225,8 @@ export function TopBar({
 
         <ProfileDropdown />
       </div>
-    </header>
+      </header>
+      <SystemBanner />
+    </>
   )
 }

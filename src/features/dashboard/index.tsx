@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
 import {
+  AlertTriangle,
+  Bot,
   ChevronRight,
+  Clock,
   Download,
   FileCheck2,
   Percent,
@@ -49,13 +52,17 @@ import {
 } from '@/components/ui/table'
 
 const chartConfig = {
-  pub: {
-    label: '发布成功',
+  webPub: {
+    label: '官网 CMS 发文',
     color: 'var(--chart-1)',
   },
-  failScaled: {
-    label: '异常重试(×10)',
-    color: 'var(--chart-5)',
+  mediaPub: {
+    label: '自媒体矩阵发文',
+    color: 'var(--chart-2)',
+  },
+  creditsK: {
+    label: '算力消耗 (千点)',
+    color: 'var(--chart-3)',
   },
 } satisfies ChartConfig
 
@@ -63,16 +70,18 @@ function buildTrendData(days: number) {
   return Array.from({ length: days }, (_, i) => {
     const d = new Date(2027, 0, 2 - (days - 1 - i))
     const label = `${d.getMonth() + 1}/${String(d.getDate()).padStart(2, '0')}`
-    const pub = Math.round(
-      6400 + i * (2200 / days) + Math.sin(i * 0.8) * 520
+    const webPub = Math.round(
+      2600 + i * (900 / Math.max(1, days)) + Math.sin(i * 0.8) * 240
     )
-    const fail = Math.round(
-      140 + Math.cos(i * 1.1) * 55 + (i % 5 === 0 ? 60 : 0)
+    const mediaPub = Math.round(
+      3800 + i * (1300 / Math.max(1, days)) + Math.cos(i * 0.9) * 320
     )
+    const creditsK = Math.round((webPub + mediaPub) * 0.36)
     return {
       date: label,
-      pub,
-      failScaled: fail * 10,
+      webPub,
+      mediaPub,
+      creditsK,
     }
   })
 }
@@ -173,20 +182,46 @@ const PLAN_DIST: Array<{
 
 export function Dashboard() {
   const navigate = useNavigate()
+  const customers = useMockStore((s) => s.customers)
+  const channels = useMockStore((s) => s.channels)
+  const drilldownArticles = useMockStore((s) => s.drilldownArticles)
   const dashTasks = useMockStore((s) => s.dashTasks)
   const retryDashTask = useMockStore((s) => s.retryDashTask)
   const pendingApprovals = useMockStore(
     (s) => s.approvals.filter((a) => a.status === 'pending').length
   )
 
-  const [range, setRange] = useState<7 | 14 | 30>(14)
-  const [seriesOn, setSeriesOn] = useState({ pub: true, fail: true })
+  const expiringCustomers = useMemo(
+    () => customers.filter((c) => c.state === 'expiring').length,
+    [customers]
+  )
+  const failedArticles24h = useMemo(
+    () => drilldownArticles.filter((a) => a.status === 'failed').length,
+    [drilldownArticles]
+  )
+  const channelAlertCount = useMemo(
+    () =>
+      channels.filter(
+        (ch) => ch.cooling || ch.used / Math.max(1, ch.quota) >= 0.8
+      ).length,
+    [channels]
+  )
+
+  const [range, setRange] = useState<7 | 14 | 30 | 2>(14)
+  const [seriesOn, setSeriesOn] = useState({
+    webPub: true,
+    mediaPub: true,
+    creditsK: true,
+  })
   const [taskFilter, setTaskFilter] = useState<'all' | 'warning' | 'info'>(
     'all'
   )
   const [activeTask, setActiveTask] = useState<DashTaskItem | null>(null)
 
-  const chartData = useMemo(() => buildTrendData(range), [range])
+  const chartData = useMemo(
+    () => buildTrendData(range === 2 ? 7 : range),
+    [range]
+  )
 
   const filteredTasks = useMemo(
     () =>
@@ -196,7 +231,7 @@ export function Dashboard() {
     [dashTasks, taskFilter]
   )
 
-  const toggleSeries = (key: 'pub' | 'fail') => {
+  const toggleSeries = (key: 'webPub' | 'mediaPub' | 'creditsK') => {
     if (seriesOn[key] && Object.values(seriesOn).filter(Boolean).length === 1) {
       appMessage.info('至少保留一条趋势序列')
       return
@@ -239,7 +274,95 @@ export function Dashboard() {
       <TopBar section='核心工作台' title='经营总览' />
 
       <Main>
-        {/* 首排：TopBar 下方 16px 直入 4 张纯白 KPI 指标卡，零裸标题 */}
+        {/* 顶排 4 项风险快办提示胶囊卡（点击直达对应治理页并携带过滤上下文） */}
+        <section className='grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4'>
+          {[
+            {
+              label: '待审实名认证',
+              count: pendingApprovals,
+              unit: '单',
+              tone: 'border-[var(--warning-border)] bg-[var(--surface)]',
+              badgeCls: 'bg-[var(--warning-bg)] text-[var(--warning-fg)]',
+              icon: FileCheck2,
+              to: '/approvals' as const,
+              hint: '含 1 单信用代码冲突预警',
+            },
+            {
+              label: '24h 发布/生成失败',
+              count: failedArticles24h,
+              unit: '篇',
+              tone: 'border-[var(--danger-border)] bg-[var(--surface)]',
+              badgeCls: 'bg-[var(--danger-bg)] text-[var(--danger-fg)]',
+              icon: AlertTriangle,
+              to: '/operations/article-stats' as const,
+              hint: '支持下钻一键批量重放',
+            },
+            {
+              label: '模型预算/冷却告警',
+              count: channelAlertCount,
+              unit: '路',
+              tone: 'border-[var(--primary-light-8)] bg-[var(--surface)]',
+              badgeCls: 'bg-[var(--primary-subtle)] text-primary',
+              icon: Bot,
+              to: '/ai-models' as const,
+              hint: 'DeepSeek 主池日预算 82%',
+            },
+            {
+              label: '7 日内临期企业会员',
+              count: expiringCustomers,
+              unit: '户',
+              tone: 'border-[var(--surface-border)] bg-[var(--surface)]',
+              badgeCls: 'bg-[var(--info-bg)] text-[var(--info-fg)]',
+              icon: Clock,
+              to: '/users' as const,
+              search: { status: ['expiring'] },
+              hint: '点击筛选续费跟进名单',
+            },
+          ].map((item) => {
+            const Icon = item.icon
+            return (
+              <Link
+                key={item.label}
+                to={item.to as never}
+                search={item.search as never}
+                className={cn(
+                  'group flex items-center justify-between gap-3 rounded-[12px] border px-4 py-3 shadow-[var(--shadow-card)] transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-primary hover:shadow-[var(--shadow-card-hover)]',
+                  item.tone
+                )}
+              >
+                <div className='flex min-w-0 items-center gap-3'>
+                  <span
+                    className={cn(
+                      'grid size-8 shrink-0 place-items-center rounded-[8px]',
+                      item.badgeCls
+                    )}
+                  >
+                    <Icon className='size-4 stroke-[1.75]' />
+                  </span>
+                  <div className='min-w-0'>
+                    <div className='truncate text-[13px] font-medium text-[var(--foreground-strong)]'>
+                      {item.label}
+                    </div>
+                    <div className='truncate text-xs text-[var(--foreground-tertiary)]'>
+                      {item.hint}
+                    </div>
+                  </div>
+                </div>
+                <div className='flex shrink-0 items-center gap-1'>
+                  <span className='font-mono text-lg font-medium text-foreground tabular-nums'>
+                    {item.count}
+                  </span>
+                  <span className='text-xs text-[var(--foreground-muted)]'>
+                    {item.unit}
+                  </span>
+                  <ChevronRight className='size-4 text-[var(--foreground-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-primary' />
+                </div>
+              </Link>
+            )
+          })}
+        </section>
+
+        {/* 核心 4 张纯白 KPI 指标卡 */}
         <section className='grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4'>
           <StatKpiCard
             label='活跃企业客户'
@@ -302,49 +425,50 @@ export function Dashboard() {
               </div>
 
               <div className='flex flex-wrap items-center gap-2'>
-                {/* 可开关序列图例 */}
-                <div className='flex items-center gap-1.5'>
-                  <button
-                    type='button'
-                    aria-pressed={seriesOn.pub}
-                    onClick={() => toggleSeries('pub')}
-                    className={cn(
-                      'inline-flex h-6 items-center gap-1.5 rounded-full border border-[var(--surface-border)] bg-[var(--surface)] px-2 text-xs text-[var(--foreground-secondary)] transition-all hover:bg-[var(--surface-hover)]',
-                      !seriesOn.pub &&
-                        'bg-[var(--surface-muted)] line-through opacity-45'
-                    )}
-                  >
-                    <i
-                      aria-hidden='true'
-                      className='size-2 rounded-[2px] bg-[var(--chart-1)]'
-                    />
-                    发布成功
-                  </button>
-                  <button
-                    type='button'
-                    aria-pressed={seriesOn.fail}
-                    onClick={() => toggleSeries('fail')}
-                    className={cn(
-                      'inline-flex h-6 items-center gap-1.5 rounded-full border border-[var(--surface-border)] bg-[var(--surface)] px-2 text-xs text-[var(--foreground-secondary)] transition-all hover:bg-[var(--surface-hover)]',
-                      !seriesOn.fail &&
-                        'bg-[var(--surface-muted)] line-through opacity-45'
-                    )}
-                  >
-                    <i
-                      aria-hidden='true'
-                      className='size-2 rounded-[2px] bg-[var(--chart-5)]'
-                    />
-                    异常重试 ×10
-                  </button>
+                {/* 可开关序列图例：官网 / 自媒体 / 算力消耗 */}
+                <div className='flex flex-wrap items-center gap-1.5'>
+                  {(
+                    [
+                      ['webPub', '官网 CMS', 'var(--chart-1)'],
+                      ['mediaPub', '自媒体矩阵', 'var(--chart-2)'],
+                      ['creditsK', '算力(千点)', 'var(--chart-3)'],
+                    ] as const
+                  ).map(([key, label, dotBg]) => (
+                    <button
+                      key={key}
+                      type='button'
+                      aria-pressed={seriesOn[key]}
+                      onClick={() => toggleSeries(key)}
+                      className={cn(
+                        'inline-flex h-6 items-center gap-1.5 rounded-full border border-[var(--surface-border)] bg-[var(--surface)] px-2 text-xs text-[var(--foreground-secondary)] transition-all hover:bg-[var(--surface-hover)]',
+                        !seriesOn[key] &&
+                          'bg-[var(--surface-muted)] line-through opacity-45'
+                      )}
+                    >
+                      <i
+                        aria-hidden='true'
+                        style={{ backgroundColor: dotBg }}
+                        className='size-2 rounded-[2px]'
+                      />
+                      {label}
+                    </button>
+                  ))}
                 </div>
 
-                {/* 7 / 14 / 30 天分段切换 */}
+                {/* 7 / 14 / 30 天 / 本月 分段切换 */}
                 <div
                   role='group'
                   aria-label='时间范围'
                   className='inline-flex h-7 items-center rounded-[8px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-0.5'
                 >
-                  {([7, 14, 30] as const).map((d) => (
+                  {(
+                    [
+                      [7, '7天'],
+                      [14, '14天'],
+                      [30, '30天'],
+                      [2, '本月'],
+                    ] as const
+                  ).map(([d, label]) => (
                     <button
                       key={d}
                       type='button'
@@ -357,7 +481,7 @@ export function Dashboard() {
                           : 'text-[var(--foreground-tertiary)] hover:text-foreground'
                       )}
                     >
-                      {d}天
+                      {label}
                     </button>
                   ))}
                 </div>
@@ -369,7 +493,7 @@ export function Dashboard() {
                   onClick={() =>
                     appNotify.info(
                       '正在生成经营简报',
-                      `将导出近 ${range} 天跨渠道发文吞吐 CSV / PDF 报表`
+                      `将导出跨渠道发文吞吐与算力消耗 CSV / PDF 报表`
                     )
                   }
                 >
@@ -389,27 +513,39 @@ export function Dashboard() {
                   margin={{ top: 10, right: 8, left: -16, bottom: 0 }}
                 >
                   <defs>
-                    <linearGradient id='fillPub' x1='0' y1='0' x2='0' y2='1'>
+                    <linearGradient id='fillWebPub' x1='0' y1='0' x2='0' y2='1'>
                       <stop
                         offset='5%'
-                        stopColor='var(--color-pub)'
+                        stopColor='var(--color-webPub)'
                         stopOpacity={0.22}
                       />
                       <stop
                         offset='95%'
-                        stopColor='var(--color-pub)'
+                        stopColor='var(--color-webPub)'
                         stopOpacity={0.01}
                       />
                     </linearGradient>
-                    <linearGradient id='fillFail' x1='0' y1='0' x2='0' y2='1'>
+                    <linearGradient id='fillMediaPub' x1='0' y1='0' x2='0' y2='1'>
                       <stop
                         offset='5%'
-                        stopColor='var(--color-failScaled)'
-                        stopOpacity={0.18}
+                        stopColor='var(--color-mediaPub)'
+                        stopOpacity={0.2}
                       />
                       <stop
                         offset='95%'
-                        stopColor='var(--color-failScaled)'
+                        stopColor='var(--color-mediaPub)'
+                        stopOpacity={0.01}
+                      />
+                    </linearGradient>
+                    <linearGradient id='fillCreditsK' x1='0' y1='0' x2='0' y2='1'>
+                      <stop
+                        offset='5%'
+                        stopColor='var(--color-creditsK)'
+                        stopOpacity={0.16}
+                      />
+                      <stop
+                        offset='95%'
+                        stopColor='var(--color-creditsK)'
                         stopOpacity={0.01}
                       />
                     </linearGradient>
@@ -439,25 +575,36 @@ export function Dashboard() {
                     }}
                     content={<ChartTooltipContent />}
                   />
-                  {seriesOn.pub && (
+                  {seriesOn.webPub && (
                     <Area
                       type='monotone'
-                      dataKey='pub'
-                      name='发布成功'
-                      stroke='var(--color-pub)'
+                      dataKey='webPub'
+                      name='官网 CMS 发文'
+                      stroke='var(--color-webPub)'
                       strokeWidth={2.2}
-                      fill='url(#fillPub)'
+                      fill='url(#fillWebPub)'
                       activeDot={{ r: 4 }}
                     />
                   )}
-                  {seriesOn.fail && (
+                  {seriesOn.mediaPub && (
                     <Area
                       type='monotone'
-                      dataKey='failScaled'
-                      name='异常重试(×10)'
-                      stroke='var(--color-failScaled)'
+                      dataKey='mediaPub'
+                      name='自媒体矩阵发文'
+                      stroke='var(--color-mediaPub)'
                       strokeWidth={2}
-                      fill='url(#fillFail)'
+                      fill='url(#fillMediaPub)'
+                      activeDot={{ r: 4 }}
+                    />
+                  )}
+                  {seriesOn.creditsK && (
+                    <Area
+                      type='monotone'
+                      dataKey='creditsK'
+                      name='算力消耗 (千点)'
+                      stroke='var(--color-creditsK)'
+                      strokeWidth={2}
+                      fill='url(#fillCreditsK)'
                       activeDot={{ r: 4 }}
                     />
                   )}

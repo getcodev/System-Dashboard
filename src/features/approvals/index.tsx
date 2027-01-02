@@ -7,16 +7,23 @@ import {
   Check,
   ChevronRight,
   Clock,
+  Copy,
   FileText,
   Image as ImageIcon,
+  RotateCcw,
   Search as SearchIcon,
   TriangleAlert,
+  ZoomIn,
 } from 'lucide-react'
 import { useForm } from 'react-hook-form'
 import z from 'zod'
-import { appNotify } from '@/lib/feedback'
+import { appMessage, appNotify, copyToClipboard } from '@/lib/feedback'
 import { cn } from '@/lib/utils'
 import { useMockStore } from '@/mocks/mock-db'
+import {
+  ImageLightbox,
+  type LightboxDocItem,
+} from '@/components/biz'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -34,6 +41,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { StatusIcon } from '@/components/ui/status-icon'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -62,11 +70,17 @@ export function Approvals() {
   const approvals = useMockStore((s) => s.approvals)
   const approveKyc = useMockStore((s) => s.approveKyc)
   const rejectKyc = useMockStore((s) => s.rejectKyc)
+  const returnKycForResubmit = useMockStore((s) => s.returnKycForResubmit)
 
-  const [tab, setTab] = useState<'pending' | 'approved' | 'rejected'>('pending')
+  const [tab, setTab] = useState<
+    'pending' | 'approved' | 'rejected' | 'returned'
+  >('pending')
+  const [typeFilter, setTypeFilter] = useState<'all' | '企业' | '个人'>('all')
   const [query, setQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [rejectOpen, setRejectOpen] = useState(false)
+  const [lightboxOpen, setLightboxOpen] = useState(false)
+  const [lightboxIdx, setLightboxIdx] = useState(0)
 
   const rejectForm = useForm<RejectFormValues>({
     resolver: zodResolver(rejectSchema),
@@ -86,11 +100,13 @@ export function Approvals() {
     return approvals.filter(
       (x) =>
         x.status === tab &&
+        (typeFilter === 'all' || x.type === typeFilter) &&
         (!q ||
           x.name.toLowerCase().includes(q) ||
-          x.id.toLowerCase().includes(q))
+          x.id.toLowerCase().includes(q) ||
+          x.person.toLowerCase().includes(q))
     )
-  }, [approvals, tab, query])
+  }, [approvals, tab, typeFilter, query])
 
   const safeIndex = Math.min(
     selectedIndex,
@@ -100,12 +116,54 @@ export function Approvals() {
   const hasBlockingRisk =
     tab === 'pending' && !!current?.risk.some((r) => r.level === 'bad')
 
+  const lightboxDocs: LightboxDocItem[] = useMemo(() => {
+    if (!current) return []
+    if (current.type === '企业') {
+      return [
+        {
+          title: `${current.name} · 营业执照副本`,
+          kind: 'license',
+          companyName: current.name,
+          creditCode: current.maskedDocNo,
+          legalPerson: current.person,
+        },
+        {
+          title: `${current.person} · 法定代表人身份证人像面`,
+          kind: 'id_front',
+          legalPerson: current.person,
+        },
+        {
+          title: `${current.person} · 法定代表人身份证国徽面`,
+          kind: 'id_back',
+          legalPerson: current.person,
+        },
+      ]
+    }
+    return [
+      {
+        title: `${current.person} · 个人身份证人像面`,
+        kind: 'id_front',
+        legalPerson: current.person,
+      },
+      {
+        title: `${current.person} · 个人身份证国徽面`,
+        kind: 'id_back',
+        legalPerson: current.person,
+      },
+      {
+        title: `${current.person} · 实名主体备案照`,
+        kind: 'id_front',
+        legalPerson: current.person,
+      },
+    ]
+  }, [current])
+
   const handleApprove = useCallback(() => {
     if (!current || tab !== 'pending' || hasBlockingRisk) return
     approveKyc(current.id)
     appNotify.success(
       '实名认证已通过',
-      `已同步开放「${current.name}」自媒体分发门禁`
+      `已同步开放「${current.name}」自媒体分发门禁并写入操作审计日志`
     )
   }, [approveKyc, current, hasBlockingRisk, tab])
 
@@ -120,10 +178,13 @@ export function Approvals() {
       if (
         tab !== 'pending' ||
         rejectOpen ||
+        lightboxOpen ||
         /INPUT|TEXTAREA|SELECT/.test(
           (document.activeElement as HTMLElement | null)?.tagName ?? ''
         ) ||
-        document.querySelector('[data-slot="dialog-content"], [data-slot="sheet-content"]')
+        document.querySelector(
+          '[data-slot="dialog-content"], [data-slot="sheet-content"]'
+        )
       ) {
         return
       }
@@ -149,7 +210,15 @@ export function Approvals() {
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [filteredList.length, handleApprove, hasBlockingRisk, openRejectModal, rejectOpen, tab])
+  }, [
+    filteredList.length,
+    handleApprove,
+    hasBlockingRisk,
+    lightboxOpen,
+    openRejectModal,
+    rejectOpen,
+    tab,
+  ])
 
   const onSubmitReject = (values: RejectFormValues) => {
     if (!current) return
@@ -162,12 +231,12 @@ export function Approvals() {
 
   return (
     <>
-      <TopBar section='业务与运营' title='实名认证审核' />
+      <TopBar section='核心工作台' title='实名认证审核' />
 
       <Main>
         {/* 单张纯白主从分栏卡片 */}
-        <Card className='grid min-h-[580px] grid-cols-1 overflow-hidden lg:grid-cols-[320px_minmax(0,1fr)]'>
-          {/* 左列：状态 Tabs + 32px 搜索 + 申请单队列 */}
+        <Card className='grid min-h-[590px] grid-cols-1 overflow-hidden lg:grid-cols-[340px_minmax(0,1fr)]'>
+          {/* 左列：4 态丝滑滑动 Tabs + 类型快筛 + 搜索 + 申请队列 */}
           <div className='flex flex-col border-b border-[var(--surface-border)] bg-[color-mix(in_srgb,var(--surface-muted)_50%,var(--surface))] lg:border-e lg:border-b-0'>
             <Tabs
               value={tab}
@@ -176,7 +245,7 @@ export function Approvals() {
                 setSelectedIndex(0)
               }}
             >
-              <TabsList variant='underline' className='h-[60px] px-4'>
+              <TabsList variant='underline' className='h-[56px] gap-4 px-3.5'>
                 <TabsTrigger value='pending'>
                   待审核
                   {pendingCount > 0 && (
@@ -187,10 +256,11 @@ export function Approvals() {
                 </TabsTrigger>
                 <TabsTrigger value='approved'>已通过</TabsTrigger>
                 <TabsTrigger value='rejected'>已驳回</TabsTrigger>
+                <TabsTrigger value='returned'>已退回</TabsTrigger>
               </TabsList>
             </Tabs>
 
-            <div className='px-3 pt-2.5 pb-1'>
+            <div className='space-y-2 px-3 pt-2.5 pb-1'>
               <div className='relative flex items-center'>
                 <SearchIcon className='pointer-events-none absolute start-2.5 size-3.5 text-[var(--foreground-muted)]' />
                 <Input
@@ -200,16 +270,38 @@ export function Approvals() {
                     setQuery(e.target.value)
                     setSelectedIndex(0)
                   }}
-                  placeholder='搜索申请主体或单号...'
+                  placeholder='搜索申请主体、提交人或单号...'
                   className='ps-8'
                 />
+              </div>
+
+              <div className='flex items-center gap-1'>
+                {(['all', '企业', '个人'] as const).map((tp) => (
+                  <button
+                    key={tp}
+                    type='button'
+                    aria-pressed={typeFilter === tp}
+                    onClick={() => {
+                      setTypeFilter(tp)
+                      setSelectedIndex(0)
+                    }}
+                    className={cn(
+                      'h-6 flex-1 rounded-[6px] text-xs transition-colors',
+                      typeFilter === tp
+                        ? 'bg-[var(--primary-subtle)] font-medium text-primary'
+                        : 'text-[var(--foreground-tertiary)] hover:bg-[var(--surface-hover)] hover:text-foreground'
+                    )}
+                  >
+                    {tp === 'all' ? '全部类型' : `${tp}主体`}
+                  </button>
+                ))}
               </div>
             </div>
 
             <div className='flex-1 overflow-y-auto p-2'>
               {filteredList.length === 0 ? (
                 <div className='py-12 text-center text-xs text-[var(--foreground-muted)]'>
-                  队列为空
+                  当前筛选队列为空
                 </div>
               ) : (
                 <div className='flex flex-col gap-1'>
@@ -246,7 +338,9 @@ export function Approvals() {
                           </Badge>
                         </div>
                         <div className='flex items-center justify-between gap-2 text-xs text-[var(--foreground-muted)]'>
-                          <span className='font-mono'>{item.id}</span>
+                          <span className='font-mono tabular-nums'>
+                            {item.id}
+                          </span>
                           <span className='inline-flex items-center gap-1'>
                             <Clock className='size-3' />
                             {tab === 'pending'
@@ -268,7 +362,7 @@ export function Approvals() {
           {/* 右列：审核工作台详情 */}
           {!current ? (
             <div className='flex flex-col'>
-              <div className='flex h-[60px] items-center border-b border-[var(--surface-border)] px-5 text-[13px] text-[var(--foreground-tertiary)]'>
+              <div className='flex h-[56px] items-center border-b border-[var(--surface-border)] px-5 text-[13px] text-[var(--foreground-tertiary)]'>
                 认证详情
               </div>
               <div className='flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center'>
@@ -296,14 +390,29 @@ export function Approvals() {
               key={current.id}
               className='gf-tab-enter-right flex min-w-0 flex-col'
             >
-              {/* 右列顶栏 */}
-              <div className='flex h-[60px] shrink-0 items-center gap-3 border-b border-[var(--surface-border)] px-5'>
+              {/* 右列顶栏（含单号行内一键复制） */}
+              <div className='flex h-[56px] shrink-0 items-center gap-3 border-b border-[var(--surface-border)] px-5'>
                 <div className='min-w-0'>
                   <h2 className='truncate text-[15px] font-medium text-[var(--foreground-strong)]'>
                     {current.name}
                   </h2>
-                  <div className='font-mono text-xs text-[var(--foreground-tertiary)]'>
-                    {current.id} · 提交人 {current.person}
+                  <div className='flex items-center gap-1.5 font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                    <span>{current.id}</span>
+                    <button
+                      type='button'
+                      aria-label='复制审核单号'
+                      onClick={() =>
+                        void copyToClipboard(
+                          current.id,
+                          `已复制实名单号 ${current.id}`
+                        )
+                      }
+                      className='inline-flex items-center gap-0.5 font-sans text-primary hover:underline'
+                    >
+                      <Copy className='size-3' />
+                      复制
+                    </button>
+                    <span>· 提交人 {current.person}</span>
                   </div>
                 </div>
                 <div className='ms-auto flex items-center gap-2.5'>
@@ -316,6 +425,8 @@ export function Approvals() {
                     <Badge variant='warning'>待人工复核</Badge>
                   ) : tab === 'approved' ? (
                     <Badge variant='success'>审核已通过</Badge>
+                  ) : tab === 'returned' ? (
+                    <Badge variant='info'>已退回补充</Badge>
                   ) : (
                     <Badge variant='danger'>已驳回重提</Badge>
                   )}
@@ -326,7 +437,7 @@ export function Approvals() {
               <div className='flex-1 space-y-6 overflow-y-auto p-5'>
                 {hasBlockingRisk && (
                   <Alert variant='danger'>
-                    <TriangleAlert className='size-4' />
+                    <StatusIcon tone='danger' size={17} />
                     <div>
                       <AlertTitle>
                         命中主体唯一性阻断规则，禁止直接放行
@@ -340,7 +451,7 @@ export function Approvals() {
 
                 {current.rejectReasons && current.rejectReasons.length > 0 && (
                   <Alert variant='danger'>
-                    <Ban className='size-4' />
+                    <StatusIcon tone='danger' size={17} />
                     <div>
                       <AlertTitle>
                         驳回理由：{current.rejectReasons.join('；')}
@@ -348,6 +459,16 @@ export function Approvals() {
                       {current.rejectNote && (
                         <AlertDescription>{current.rejectNote}</AlertDescription>
                       )}
+                    </div>
+                  </Alert>
+                )}
+
+                {tab === 'returned' && current.rejectNote && (
+                  <Alert variant='warning'>
+                    <StatusIcon tone='warning' size={17} />
+                    <div>
+                      <AlertTitle>退回重提说明</AlertTitle>
+                      <AlertDescription>{current.rejectNote}</AlertDescription>
                     </div>
                   </Alert>
                 )}
@@ -378,7 +499,7 @@ export function Approvals() {
                       <dt className='text-xs text-[var(--foreground-tertiary)]'>
                         证件号码（脱敏）
                       </dt>
-                      <dd className='mt-0.5 font-mono text-sm text-foreground'>
+                      <dd className='mt-0.5 font-mono text-sm text-foreground tabular-nums'>
                         {current.maskedDocNo}
                       </dd>
                     </div>
@@ -400,21 +521,37 @@ export function Approvals() {
                   </dl>
                 </section>
 
-                {/* 影像附件核验 */}
+                {/* 影像附件核验（接入 ImageLightbox 全屏缩放/旋转/审计水印灯箱） */}
                 <section>
-                  <h3 className='mb-3 text-sm font-medium text-foreground'>
-                    影像附件核验
-                  </h3>
+                  <div className='mb-3 flex items-center justify-between'>
+                    <h3 className='text-sm font-medium text-foreground'>
+                      证照影像核验（点击打开缩放/旋转/动态水印灯箱）
+                    </h3>
+                    <span className='text-xs text-[var(--foreground-muted)]'>
+                      支持滚轮 50%–200% 缩放与 ±90° 旋转纠偏
+                    </span>
+                  </div>
                   <div className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
                     {(current.type === '企业'
                       ? ['营业执照副本', '法人身份证人像面', '法人身份证国徽面']
-                      : ['身份证人像面', '身份证国徽面', '手持证件照']
-                    ).map((docLabel) => (
+                      : ['身份证人像面', '身份证国徽面', '手持证件备案照']
+                    ).map((docLabel, idx) => (
                       <div key={docLabel}>
-                        <div className='grid h-28 place-items-center rounded-[8px] border border-dashed border-[var(--border-dashed)] bg-[var(--surface-muted)] text-[var(--foreground-muted)]'>
-                          <ImageIcon className='size-5' />
-                        </div>
-                        <div className='mt-1 text-xs text-[var(--foreground-tertiary)]'>
+                        <button
+                          type='button'
+                          onClick={() => {
+                            setLightboxIdx(idx)
+                            setLightboxOpen(true)
+                          }}
+                          className='group flex h-28 w-full flex-col items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--border-dashed)] bg-[var(--surface-muted)] text-[var(--foreground-muted)] transition-colors hover:border-solid hover:border-primary hover:bg-[var(--primary-row)] hover:text-primary active:scale-[0.985]'
+                        >
+                          <ImageIcon className='size-5 stroke-[1.75]' />
+                          <span className='inline-flex items-center gap-1 text-[11px] text-[var(--foreground-tertiary)] group-hover:text-primary'>
+                            <ZoomIn className='size-3' />
+                            打开高清核验灯箱
+                          </span>
+                        </button>
+                        <div className='mt-1.5 text-center text-xs text-[var(--foreground-tertiary)]'>
                           {docLabel}
                         </div>
                       </div>
@@ -466,7 +603,7 @@ export function Approvals() {
                           {current.person} 提交实名申请
                         </div>
                         <div className='text-xs text-[var(--foreground-tertiary)]'>
-                          {current.wait}前 · 客户端工作台
+                          {current.wait} · 客户端工作台
                         </div>
                       </div>
                     </div>
@@ -500,11 +637,15 @@ export function Approvals() {
                             'grid size-5 place-items-center rounded-full',
                             tab === 'approved'
                               ? 'bg-[var(--success-bg)] text-[var(--success-fg)]'
-                              : 'bg-[var(--danger-bg)] text-[var(--danger-fg)]'
+                              : tab === 'returned'
+                                ? 'bg-[var(--warning-bg)] text-[var(--warning-fg)]'
+                                : 'bg-[var(--danger-bg)] text-[var(--danger-fg)]'
                           )}
                         >
                           {tab === 'approved' ? (
                             <Check className='size-3' />
+                          ) : tab === 'returned' ? (
+                            <RotateCcw className='size-3' />
                           ) : (
                             <Ban className='size-3' />
                           )}
@@ -512,7 +653,11 @@ export function Approvals() {
                         <div>
                           <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
                             林管理员{' '}
-                            {tab === 'approved' ? '审核通过' : '审核驳回'}
+                            {tab === 'approved'
+                              ? '审核通过'
+                              : tab === 'returned'
+                                ? '退回补充材料'
+                                : '审核驳回'}
                           </div>
                           <div className='text-xs text-[var(--foreground-tertiary)]'>
                             {current.doneAt}
@@ -526,7 +671,23 @@ export function Approvals() {
 
               {/* 右列底栏操作 */}
               {tab === 'pending' && (
-                <div className='flex items-center justify-end gap-2 border-t border-[var(--surface-border)] bg-[var(--surface-muted)] px-5 py-3.5'>
+                <div className='flex flex-wrap items-center justify-end gap-2 border-t border-[var(--surface-border)] bg-[var(--surface-muted)] px-5 py-3.5'>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    onClick={() => {
+                      returnKycForResubmit(
+                        current.id,
+                        '请补充加盖鲜章的高清原件扫描件后重新提交'
+                      )
+                      appMessage.info(`已将「${current.name}」退回客户补充材料`)
+                    }}
+                  >
+                    <RotateCcw className='size-3.5' />
+                    退回补充
+                  </Button>
+
                   <Button
                     type='button'
                     variant='outline'
@@ -547,7 +708,7 @@ export function Approvals() {
                         </span>
                       </TooltipTrigger>
                       <TooltipContent>
-                        存在主体冲突阻断风险，必须先解除冲突或驳回申请
+                        存在主体统一社会信用代码冲突风险，必须先解除冲突或驳回申请
                       </TooltipContent>
                     </Tooltip>
                   ) : (
@@ -562,6 +723,14 @@ export function Approvals() {
           )}
         </Card>
       </Main>
+
+      {/* ImageLightbox 高清证照核验灯箱 */}
+      <ImageLightbox
+        open={lightboxOpen}
+        onOpenChange={setLightboxOpen}
+        items={lightboxDocs}
+        initialIndex={lightboxIdx}
+      />
 
       {/* 结构化驳回理由弹窗（D-09 强制不少于 1 项） */}
       <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>

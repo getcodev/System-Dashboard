@@ -105,7 +105,7 @@ export function ProfileDropdown() {
           <DropdownMenuItem asChild>
             <Link to='/sign-in'>
               <KeyRound className='size-[15px]' />
-              会员 / 后台登录页预览
+              独立双因素后台登录页
             </Link>
           </DropdownMenuItem>
           <DropdownMenuItem

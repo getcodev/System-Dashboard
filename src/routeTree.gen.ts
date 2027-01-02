@@ -20,13 +20,33 @@ import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedSettingsRouteRouteImport } from './routes/_authenticated/settings/route'
 import { Route as AuthenticatedAiModelsIndexRouteImport } from './routes/_authenticated/ai-models/index'
 import { Route as AuthenticatedApprovalsIndexRouteImport } from './routes/_authenticated/approvals/index'
+import { Route as AuthenticatedArticleTasksAccountsRouteImport } from './routes/_authenticated/article-tasks/accounts'
+import { Route as AuthenticatedArticleTasksSelfMediaRouteImport } from './routes/_authenticated/article-tasks/self-media'
+import { Route as AuthenticatedArticleTasksWebsiteRouteImport } from './routes/_authenticated/article-tasks/website'
+import { Route as AuthenticatedBusinessPlansRouteImport } from './routes/_authenticated/business/plans'
+import { Route as AuthenticatedBusinessProductsRouteImport } from './routes/_authenticated/business/products'
 import { Route as AuthenticatedDesignSystemIndexRouteImport } from './routes/_authenticated/design-system/index'
 import { Route as AuthenticatedErrorsErrorRouteImport } from './routes/_authenticated/errors/$error'
+import { Route as AuthenticatedIamAdminsRouteImport } from './routes/_authenticated/iam/admins'
+import { Route as AuthenticatedIamCmsAdaptersRouteImport } from './routes/_authenticated/iam/cms-adapters'
+import { Route as AuthenticatedIamMenusRouteImport } from './routes/_authenticated/iam/menus'
+import { Route as AuthenticatedIamOperationLogsRouteImport } from './routes/_authenticated/iam/operation-logs'
+import { Route as AuthenticatedIamRolesRouteImport } from './routes/_authenticated/iam/roles'
 import { Route as AuthenticatedModuleSlugRouteImport } from './routes/_authenticated/module/$slug'
+import { Route as AuthenticatedOperationsArticleStatsRouteImport } from './routes/_authenticated/operations/article-stats'
+import { Route as AuthenticatedOperationsModelStatsRouteImport } from './routes/_authenticated/operations/model-stats'
 import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authenticated/settings/index'
 import { Route as AuthenticatedSettingsAppearanceRouteImport } from './routes/_authenticated/settings/appearance'
 import { Route as AuthenticatedSettingsStorageRouteImport } from './routes/_authenticated/settings/storage'
+import { Route as AuthenticatedSystemConfigBodyInstructionsRouteImport } from './routes/_authenticated/system-config/body-instructions'
+import { Route as AuthenticatedSystemConfigComputeLedgerRouteImport } from './routes/_authenticated/system-config/compute-ledger'
+import { Route as AuthenticatedSystemConfigGlobalStorageRouteImport } from './routes/_authenticated/system-config/global-storage'
+import { Route as AuthenticatedSystemConfigIndustryTemplatesRouteImport } from './routes/_authenticated/system-config/industry-templates'
+import { Route as AuthenticatedSystemConfigInstructionCategoriesRouteImport } from './routes/_authenticated/system-config/instruction-categories'
+import { Route as AuthenticatedSystemConfigTitleInstructionsRouteImport } from './routes/_authenticated/system-config/title-instructions'
 import { Route as AuthenticatedUsersIndexRouteImport } from './routes/_authenticated/users/index'
+import { Route as AuthenticatedBusinessPluginsIndexRouteImport } from './routes/_authenticated/business/plugins/index'
+import { Route as AuthenticatedBusinessPluginsHotspotRadarRouteImport } from './routes/_authenticated/business/plugins/hotspot-radar'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
@@ -85,6 +105,36 @@ const AuthenticatedApprovalsIndexRoute =
     path: '/approvals/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedArticleTasksAccountsRoute =
+  AuthenticatedArticleTasksAccountsRouteImport.update({
+    id: '/article-tasks/accounts',
+    path: '/article-tasks/accounts',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedArticleTasksSelfMediaRoute =
+  AuthenticatedArticleTasksSelfMediaRouteImport.update({
+    id: '/article-tasks/self-media',
+    path: '/article-tasks/self-media',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedArticleTasksWebsiteRoute =
+  AuthenticatedArticleTasksWebsiteRouteImport.update({
+    id: '/article-tasks/website',
+    path: '/article-tasks/website',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedBusinessPlansRoute =
+  AuthenticatedBusinessPlansRouteImport.update({
+    id: '/business/plans',
+    path: '/business/plans',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedBusinessProductsRoute =
+  AuthenticatedBusinessProductsRouteImport.update({
+    id: '/business/products',
+    path: '/business/products',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedDesignSystemIndexRoute =
   AuthenticatedDesignSystemIndexRouteImport.update({
     id: '/design-system/',
@@ -97,11 +147,50 @@ const AuthenticatedErrorsErrorRoute =
     path: '/errors/$error',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedIamAdminsRoute = AuthenticatedIamAdminsRouteImport.update({
+  id: '/iam/admins',
+  path: '/iam/admins',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedIamCmsAdaptersRoute =
+  AuthenticatedIamCmsAdaptersRouteImport.update({
+    id: '/iam/cms-adapters',
+    path: '/iam/cms-adapters',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedIamMenusRoute = AuthenticatedIamMenusRouteImport.update({
+  id: '/iam/menus',
+  path: '/iam/menus',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedIamOperationLogsRoute =
+  AuthenticatedIamOperationLogsRouteImport.update({
+    id: '/iam/operation-logs',
+    path: '/iam/operation-logs',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedIamRolesRoute = AuthenticatedIamRolesRouteImport.update({
+  id: '/iam/roles',
+  path: '/iam/roles',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedModuleSlugRoute = AuthenticatedModuleSlugRouteImport.update({
   id: '/module/$slug',
   path: '/module/$slug',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedOperationsArticleStatsRoute =
+  AuthenticatedOperationsArticleStatsRouteImport.update({
+    id: '/operations/article-stats',
+    path: '/operations/article-stats',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedOperationsModelStatsRoute =
+  AuthenticatedOperationsModelStatsRouteImport.update({
+    id: '/operations/model-stats',
+    path: '/operations/model-stats',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedSettingsIndexRoute =
   AuthenticatedSettingsIndexRouteImport.update({
     id: '/',
@@ -120,11 +209,59 @@ const AuthenticatedSettingsStorageRoute =
     path: '/storage',
     getParentRoute: () => AuthenticatedSettingsRouteRoute,
   } as any)
+const AuthenticatedSystemConfigBodyInstructionsRoute =
+  AuthenticatedSystemConfigBodyInstructionsRouteImport.update({
+    id: '/system-config/body-instructions',
+    path: '/system-config/body-instructions',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSystemConfigComputeLedgerRoute =
+  AuthenticatedSystemConfigComputeLedgerRouteImport.update({
+    id: '/system-config/compute-ledger',
+    path: '/system-config/compute-ledger',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSystemConfigGlobalStorageRoute =
+  AuthenticatedSystemConfigGlobalStorageRouteImport.update({
+    id: '/system-config/global-storage',
+    path: '/system-config/global-storage',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSystemConfigIndustryTemplatesRoute =
+  AuthenticatedSystemConfigIndustryTemplatesRouteImport.update({
+    id: '/system-config/industry-templates',
+    path: '/system-config/industry-templates',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSystemConfigInstructionCategoriesRoute =
+  AuthenticatedSystemConfigInstructionCategoriesRouteImport.update({
+    id: '/system-config/instruction-categories',
+    path: '/system-config/instruction-categories',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedSystemConfigTitleInstructionsRoute =
+  AuthenticatedSystemConfigTitleInstructionsRouteImport.update({
+    id: '/system-config/title-instructions',
+    path: '/system-config/title-instructions',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedUsersIndexRoute = AuthenticatedUsersIndexRouteImport.update({
   id: '/users/',
   path: '/users/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedBusinessPluginsIndexRoute =
+  AuthenticatedBusinessPluginsIndexRouteImport.update({
+    id: '/business/plugins/',
+    path: '/business/plugins/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedBusinessPluginsHotspotRadarRoute =
+  AuthenticatedBusinessPluginsHotspotRadarRouteImport.update({
+    id: '/business/plugins/hotspot-radar',
+    path: '/business/plugins/hotspot-radar',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
@@ -135,15 +272,35 @@ export interface FileRoutesByFullPath {
   '/404': typeof errors404Route
   '/500': typeof errors500Route
   '/503': typeof errors503Route
+  '/article-tasks/accounts': typeof AuthenticatedArticleTasksAccountsRoute
+  '/article-tasks/self-media': typeof AuthenticatedArticleTasksSelfMediaRoute
+  '/article-tasks/website': typeof AuthenticatedArticleTasksWebsiteRoute
+  '/business/plans': typeof AuthenticatedBusinessPlansRoute
+  '/business/products': typeof AuthenticatedBusinessProductsRoute
   '/errors/$error': typeof AuthenticatedErrorsErrorRoute
+  '/iam/admins': typeof AuthenticatedIamAdminsRoute
+  '/iam/cms-adapters': typeof AuthenticatedIamCmsAdaptersRoute
+  '/iam/menus': typeof AuthenticatedIamMenusRoute
+  '/iam/operation-logs': typeof AuthenticatedIamOperationLogsRoute
+  '/iam/roles': typeof AuthenticatedIamRolesRoute
   '/module/$slug': typeof AuthenticatedModuleSlugRoute
+  '/operations/article-stats': typeof AuthenticatedOperationsArticleStatsRoute
+  '/operations/model-stats': typeof AuthenticatedOperationsModelStatsRoute
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/storage': typeof AuthenticatedSettingsStorageRoute
+  '/system-config/body-instructions': typeof AuthenticatedSystemConfigBodyInstructionsRoute
+  '/system-config/compute-ledger': typeof AuthenticatedSystemConfigComputeLedgerRoute
+  '/system-config/global-storage': typeof AuthenticatedSystemConfigGlobalStorageRoute
+  '/system-config/industry-templates': typeof AuthenticatedSystemConfigIndustryTemplatesRoute
+  '/system-config/instruction-categories': typeof AuthenticatedSystemConfigInstructionCategoriesRoute
+  '/system-config/title-instructions': typeof AuthenticatedSystemConfigTitleInstructionsRoute
   '/ai-models/': typeof AuthenticatedAiModelsIndexRoute
   '/approvals/': typeof AuthenticatedApprovalsIndexRoute
   '/design-system/': typeof AuthenticatedDesignSystemIndexRoute
   '/settings/': typeof AuthenticatedSettingsIndexRoute
   '/users/': typeof AuthenticatedUsersIndexRoute
+  '/business/plugins/hotspot-radar': typeof AuthenticatedBusinessPluginsHotspotRadarRoute
+  '/business/plugins/': typeof AuthenticatedBusinessPluginsIndexRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof authSignInRoute
@@ -153,15 +310,35 @@ export interface FileRoutesByTo {
   '/500': typeof errors500Route
   '/503': typeof errors503Route
   '/': typeof AuthenticatedIndexRoute
+  '/article-tasks/accounts': typeof AuthenticatedArticleTasksAccountsRoute
+  '/article-tasks/self-media': typeof AuthenticatedArticleTasksSelfMediaRoute
+  '/article-tasks/website': typeof AuthenticatedArticleTasksWebsiteRoute
+  '/business/plans': typeof AuthenticatedBusinessPlansRoute
+  '/business/products': typeof AuthenticatedBusinessProductsRoute
   '/errors/$error': typeof AuthenticatedErrorsErrorRoute
+  '/iam/admins': typeof AuthenticatedIamAdminsRoute
+  '/iam/cms-adapters': typeof AuthenticatedIamCmsAdaptersRoute
+  '/iam/menus': typeof AuthenticatedIamMenusRoute
+  '/iam/operation-logs': typeof AuthenticatedIamOperationLogsRoute
+  '/iam/roles': typeof AuthenticatedIamRolesRoute
   '/module/$slug': typeof AuthenticatedModuleSlugRoute
+  '/operations/article-stats': typeof AuthenticatedOperationsArticleStatsRoute
+  '/operations/model-stats': typeof AuthenticatedOperationsModelStatsRoute
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/storage': typeof AuthenticatedSettingsStorageRoute
+  '/system-config/body-instructions': typeof AuthenticatedSystemConfigBodyInstructionsRoute
+  '/system-config/compute-ledger': typeof AuthenticatedSystemConfigComputeLedgerRoute
+  '/system-config/global-storage': typeof AuthenticatedSystemConfigGlobalStorageRoute
+  '/system-config/industry-templates': typeof AuthenticatedSystemConfigIndustryTemplatesRoute
+  '/system-config/instruction-categories': typeof AuthenticatedSystemConfigInstructionCategoriesRoute
+  '/system-config/title-instructions': typeof AuthenticatedSystemConfigTitleInstructionsRoute
   '/ai-models': typeof AuthenticatedAiModelsIndexRoute
   '/approvals': typeof AuthenticatedApprovalsIndexRoute
   '/design-system': typeof AuthenticatedDesignSystemIndexRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
   '/users': typeof AuthenticatedUsersIndexRoute
+  '/business/plugins/hotspot-radar': typeof AuthenticatedBusinessPluginsHotspotRadarRoute
+  '/business/plugins': typeof AuthenticatedBusinessPluginsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -174,15 +351,35 @@ export interface FileRoutesById {
   '/(errors)/500': typeof errors500Route
   '/(errors)/503': typeof errors503Route
   '/_authenticated/': typeof AuthenticatedIndexRoute
+  '/_authenticated/article-tasks/accounts': typeof AuthenticatedArticleTasksAccountsRoute
+  '/_authenticated/article-tasks/self-media': typeof AuthenticatedArticleTasksSelfMediaRoute
+  '/_authenticated/article-tasks/website': typeof AuthenticatedArticleTasksWebsiteRoute
+  '/_authenticated/business/plans': typeof AuthenticatedBusinessPlansRoute
+  '/_authenticated/business/products': typeof AuthenticatedBusinessProductsRoute
   '/_authenticated/errors/$error': typeof AuthenticatedErrorsErrorRoute
+  '/_authenticated/iam/admins': typeof AuthenticatedIamAdminsRoute
+  '/_authenticated/iam/cms-adapters': typeof AuthenticatedIamCmsAdaptersRoute
+  '/_authenticated/iam/menus': typeof AuthenticatedIamMenusRoute
+  '/_authenticated/iam/operation-logs': typeof AuthenticatedIamOperationLogsRoute
+  '/_authenticated/iam/roles': typeof AuthenticatedIamRolesRoute
   '/_authenticated/module/$slug': typeof AuthenticatedModuleSlugRoute
+  '/_authenticated/operations/article-stats': typeof AuthenticatedOperationsArticleStatsRoute
+  '/_authenticated/operations/model-stats': typeof AuthenticatedOperationsModelStatsRoute
   '/_authenticated/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/_authenticated/settings/storage': typeof AuthenticatedSettingsStorageRoute
+  '/_authenticated/system-config/body-instructions': typeof AuthenticatedSystemConfigBodyInstructionsRoute
+  '/_authenticated/system-config/compute-ledger': typeof AuthenticatedSystemConfigComputeLedgerRoute
+  '/_authenticated/system-config/global-storage': typeof AuthenticatedSystemConfigGlobalStorageRoute
+  '/_authenticated/system-config/industry-templates': typeof AuthenticatedSystemConfigIndustryTemplatesRoute
+  '/_authenticated/system-config/instruction-categories': typeof AuthenticatedSystemConfigInstructionCategoriesRoute
+  '/_authenticated/system-config/title-instructions': typeof AuthenticatedSystemConfigTitleInstructionsRoute
   '/_authenticated/ai-models/': typeof AuthenticatedAiModelsIndexRoute
   '/_authenticated/approvals/': typeof AuthenticatedApprovalsIndexRoute
   '/_authenticated/design-system/': typeof AuthenticatedDesignSystemIndexRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
   '/_authenticated/users/': typeof AuthenticatedUsersIndexRoute
+  '/_authenticated/business/plugins/hotspot-radar': typeof AuthenticatedBusinessPluginsHotspotRadarRoute
+  '/_authenticated/business/plugins/': typeof AuthenticatedBusinessPluginsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -195,15 +392,35 @@ export interface FileRouteTypes {
     | '/404'
     | '/500'
     | '/503'
+    | '/article-tasks/accounts'
+    | '/article-tasks/self-media'
+    | '/article-tasks/website'
+    | '/business/plans'
+    | '/business/products'
     | '/errors/$error'
+    | '/iam/admins'
+    | '/iam/cms-adapters'
+    | '/iam/menus'
+    | '/iam/operation-logs'
+    | '/iam/roles'
     | '/module/$slug'
+    | '/operations/article-stats'
+    | '/operations/model-stats'
     | '/settings/appearance'
     | '/settings/storage'
+    | '/system-config/body-instructions'
+    | '/system-config/compute-ledger'
+    | '/system-config/global-storage'
+    | '/system-config/industry-templates'
+    | '/system-config/instruction-categories'
+    | '/system-config/title-instructions'
     | '/ai-models/'
     | '/approvals/'
     | '/design-system/'
     | '/settings/'
     | '/users/'
+    | '/business/plugins/hotspot-radar'
+    | '/business/plugins/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
@@ -213,15 +430,35 @@ export interface FileRouteTypes {
     | '/500'
     | '/503'
     | '/'
+    | '/article-tasks/accounts'
+    | '/article-tasks/self-media'
+    | '/article-tasks/website'
+    | '/business/plans'
+    | '/business/products'
     | '/errors/$error'
+    | '/iam/admins'
+    | '/iam/cms-adapters'
+    | '/iam/menus'
+    | '/iam/operation-logs'
+    | '/iam/roles'
     | '/module/$slug'
+    | '/operations/article-stats'
+    | '/operations/model-stats'
     | '/settings/appearance'
     | '/settings/storage'
+    | '/system-config/body-instructions'
+    | '/system-config/compute-ledger'
+    | '/system-config/global-storage'
+    | '/system-config/industry-templates'
+    | '/system-config/instruction-categories'
+    | '/system-config/title-instructions'
     | '/ai-models'
     | '/approvals'
     | '/design-system'
     | '/settings'
     | '/users'
+    | '/business/plugins/hotspot-radar'
+    | '/business/plugins'
   id:
     | '__root__'
     | '/_authenticated'
@@ -233,15 +470,35 @@ export interface FileRouteTypes {
     | '/(errors)/500'
     | '/(errors)/503'
     | '/_authenticated/'
+    | '/_authenticated/article-tasks/accounts'
+    | '/_authenticated/article-tasks/self-media'
+    | '/_authenticated/article-tasks/website'
+    | '/_authenticated/business/plans'
+    | '/_authenticated/business/products'
     | '/_authenticated/errors/$error'
+    | '/_authenticated/iam/admins'
+    | '/_authenticated/iam/cms-adapters'
+    | '/_authenticated/iam/menus'
+    | '/_authenticated/iam/operation-logs'
+    | '/_authenticated/iam/roles'
     | '/_authenticated/module/$slug'
+    | '/_authenticated/operations/article-stats'
+    | '/_authenticated/operations/model-stats'
     | '/_authenticated/settings/appearance'
     | '/_authenticated/settings/storage'
+    | '/_authenticated/system-config/body-instructions'
+    | '/_authenticated/system-config/compute-ledger'
+    | '/_authenticated/system-config/global-storage'
+    | '/_authenticated/system-config/industry-templates'
+    | '/_authenticated/system-config/instruction-categories'
+    | '/_authenticated/system-config/title-instructions'
     | '/_authenticated/ai-models/'
     | '/_authenticated/approvals/'
     | '/_authenticated/design-system/'
     | '/_authenticated/settings/'
     | '/_authenticated/users/'
+    | '/_authenticated/business/plugins/hotspot-radar'
+    | '/_authenticated/business/plugins/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -333,6 +590,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedApprovalsIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/article-tasks/accounts': {
+      id: '/_authenticated/article-tasks/accounts'
+      path: '/article-tasks/accounts'
+      fullPath: '/article-tasks/accounts'
+      preLoaderRoute: typeof AuthenticatedArticleTasksAccountsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/article-tasks/self-media': {
+      id: '/_authenticated/article-tasks/self-media'
+      path: '/article-tasks/self-media'
+      fullPath: '/article-tasks/self-media'
+      preLoaderRoute: typeof AuthenticatedArticleTasksSelfMediaRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/article-tasks/website': {
+      id: '/_authenticated/article-tasks/website'
+      path: '/article-tasks/website'
+      fullPath: '/article-tasks/website'
+      preLoaderRoute: typeof AuthenticatedArticleTasksWebsiteRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/business/plans': {
+      id: '/_authenticated/business/plans'
+      path: '/business/plans'
+      fullPath: '/business/plans'
+      preLoaderRoute: typeof AuthenticatedBusinessPlansRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/business/products': {
+      id: '/_authenticated/business/products'
+      path: '/business/products'
+      fullPath: '/business/products'
+      preLoaderRoute: typeof AuthenticatedBusinessProductsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/design-system/': {
       id: '/_authenticated/design-system/'
       path: '/design-system'
@@ -347,11 +639,60 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedErrorsErrorRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/iam/admins': {
+      id: '/_authenticated/iam/admins'
+      path: '/iam/admins'
+      fullPath: '/iam/admins'
+      preLoaderRoute: typeof AuthenticatedIamAdminsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/iam/cms-adapters': {
+      id: '/_authenticated/iam/cms-adapters'
+      path: '/iam/cms-adapters'
+      fullPath: '/iam/cms-adapters'
+      preLoaderRoute: typeof AuthenticatedIamCmsAdaptersRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/iam/menus': {
+      id: '/_authenticated/iam/menus'
+      path: '/iam/menus'
+      fullPath: '/iam/menus'
+      preLoaderRoute: typeof AuthenticatedIamMenusRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/iam/operation-logs': {
+      id: '/_authenticated/iam/operation-logs'
+      path: '/iam/operation-logs'
+      fullPath: '/iam/operation-logs'
+      preLoaderRoute: typeof AuthenticatedIamOperationLogsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/iam/roles': {
+      id: '/_authenticated/iam/roles'
+      path: '/iam/roles'
+      fullPath: '/iam/roles'
+      preLoaderRoute: typeof AuthenticatedIamRolesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/module/$slug': {
       id: '/_authenticated/module/$slug'
       path: '/module/$slug'
       fullPath: '/module/$slug'
       preLoaderRoute: typeof AuthenticatedModuleSlugRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/operations/article-stats': {
+      id: '/_authenticated/operations/article-stats'
+      path: '/operations/article-stats'
+      fullPath: '/operations/article-stats'
+      preLoaderRoute: typeof AuthenticatedOperationsArticleStatsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/operations/model-stats': {
+      id: '/_authenticated/operations/model-stats'
+      path: '/operations/model-stats'
+      fullPath: '/operations/model-stats'
+      preLoaderRoute: typeof AuthenticatedOperationsModelStatsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/settings/': {
@@ -375,11 +716,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsStorageRouteImport
       parentRoute: typeof AuthenticatedSettingsRouteRoute
     }
+    '/_authenticated/system-config/body-instructions': {
+      id: '/_authenticated/system-config/body-instructions'
+      path: '/system-config/body-instructions'
+      fullPath: '/system-config/body-instructions'
+      preLoaderRoute: typeof AuthenticatedSystemConfigBodyInstructionsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/system-config/compute-ledger': {
+      id: '/_authenticated/system-config/compute-ledger'
+      path: '/system-config/compute-ledger'
+      fullPath: '/system-config/compute-ledger'
+      preLoaderRoute: typeof AuthenticatedSystemConfigComputeLedgerRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/system-config/global-storage': {
+      id: '/_authenticated/system-config/global-storage'
+      path: '/system-config/global-storage'
+      fullPath: '/system-config/global-storage'
+      preLoaderRoute: typeof AuthenticatedSystemConfigGlobalStorageRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/system-config/industry-templates': {
+      id: '/_authenticated/system-config/industry-templates'
+      path: '/system-config/industry-templates'
+      fullPath: '/system-config/industry-templates'
+      preLoaderRoute: typeof AuthenticatedSystemConfigIndustryTemplatesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/system-config/instruction-categories': {
+      id: '/_authenticated/system-config/instruction-categories'
+      path: '/system-config/instruction-categories'
+      fullPath: '/system-config/instruction-categories'
+      preLoaderRoute: typeof AuthenticatedSystemConfigInstructionCategoriesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/system-config/title-instructions': {
+      id: '/_authenticated/system-config/title-instructions'
+      path: '/system-config/title-instructions'
+      fullPath: '/system-config/title-instructions'
+      preLoaderRoute: typeof AuthenticatedSystemConfigTitleInstructionsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/users/': {
       id: '/_authenticated/users/'
       path: '/users'
       fullPath: '/users/'
       preLoaderRoute: typeof AuthenticatedUsersIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/business/plugins/': {
+      id: '/_authenticated/business/plugins/'
+      path: '/business/plugins'
+      fullPath: '/business/plugins/'
+      preLoaderRoute: typeof AuthenticatedBusinessPluginsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/business/plugins/hotspot-radar': {
+      id: '/_authenticated/business/plugins/hotspot-radar'
+      path: '/business/plugins/hotspot-radar'
+      fullPath: '/business/plugins/hotspot-radar'
+      preLoaderRoute: typeof AuthenticatedBusinessPluginsHotspotRadarRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
   }
@@ -406,23 +803,75 @@ const AuthenticatedSettingsRouteRouteWithChildren =
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedSettingsRouteRoute: typeof AuthenticatedSettingsRouteRouteWithChildren
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
+  AuthenticatedArticleTasksAccountsRoute: typeof AuthenticatedArticleTasksAccountsRoute
+  AuthenticatedArticleTasksSelfMediaRoute: typeof AuthenticatedArticleTasksSelfMediaRoute
+  AuthenticatedArticleTasksWebsiteRoute: typeof AuthenticatedArticleTasksWebsiteRoute
+  AuthenticatedBusinessPlansRoute: typeof AuthenticatedBusinessPlansRoute
+  AuthenticatedBusinessProductsRoute: typeof AuthenticatedBusinessProductsRoute
   AuthenticatedErrorsErrorRoute: typeof AuthenticatedErrorsErrorRoute
+  AuthenticatedIamAdminsRoute: typeof AuthenticatedIamAdminsRoute
+  AuthenticatedIamCmsAdaptersRoute: typeof AuthenticatedIamCmsAdaptersRoute
+  AuthenticatedIamMenusRoute: typeof AuthenticatedIamMenusRoute
+  AuthenticatedIamOperationLogsRoute: typeof AuthenticatedIamOperationLogsRoute
+  AuthenticatedIamRolesRoute: typeof AuthenticatedIamRolesRoute
   AuthenticatedModuleSlugRoute: typeof AuthenticatedModuleSlugRoute
+  AuthenticatedOperationsArticleStatsRoute: typeof AuthenticatedOperationsArticleStatsRoute
+  AuthenticatedOperationsModelStatsRoute: typeof AuthenticatedOperationsModelStatsRoute
+  AuthenticatedSystemConfigBodyInstructionsRoute: typeof AuthenticatedSystemConfigBodyInstructionsRoute
+  AuthenticatedSystemConfigComputeLedgerRoute: typeof AuthenticatedSystemConfigComputeLedgerRoute
+  AuthenticatedSystemConfigGlobalStorageRoute: typeof AuthenticatedSystemConfigGlobalStorageRoute
+  AuthenticatedSystemConfigIndustryTemplatesRoute: typeof AuthenticatedSystemConfigIndustryTemplatesRoute
+  AuthenticatedSystemConfigInstructionCategoriesRoute: typeof AuthenticatedSystemConfigInstructionCategoriesRoute
+  AuthenticatedSystemConfigTitleInstructionsRoute: typeof AuthenticatedSystemConfigTitleInstructionsRoute
   AuthenticatedAiModelsIndexRoute: typeof AuthenticatedAiModelsIndexRoute
   AuthenticatedApprovalsIndexRoute: typeof AuthenticatedApprovalsIndexRoute
   AuthenticatedDesignSystemIndexRoute: typeof AuthenticatedDesignSystemIndexRoute
   AuthenticatedUsersIndexRoute: typeof AuthenticatedUsersIndexRoute
+  AuthenticatedBusinessPluginsHotspotRadarRoute: typeof AuthenticatedBusinessPluginsHotspotRadarRoute
+  AuthenticatedBusinessPluginsIndexRoute: typeof AuthenticatedBusinessPluginsIndexRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedSettingsRouteRoute: AuthenticatedSettingsRouteRouteWithChildren,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
+  AuthenticatedArticleTasksAccountsRoute:
+    AuthenticatedArticleTasksAccountsRoute,
+  AuthenticatedArticleTasksSelfMediaRoute:
+    AuthenticatedArticleTasksSelfMediaRoute,
+  AuthenticatedArticleTasksWebsiteRoute: AuthenticatedArticleTasksWebsiteRoute,
+  AuthenticatedBusinessPlansRoute: AuthenticatedBusinessPlansRoute,
+  AuthenticatedBusinessProductsRoute: AuthenticatedBusinessProductsRoute,
   AuthenticatedErrorsErrorRoute: AuthenticatedErrorsErrorRoute,
+  AuthenticatedIamAdminsRoute: AuthenticatedIamAdminsRoute,
+  AuthenticatedIamCmsAdaptersRoute: AuthenticatedIamCmsAdaptersRoute,
+  AuthenticatedIamMenusRoute: AuthenticatedIamMenusRoute,
+  AuthenticatedIamOperationLogsRoute: AuthenticatedIamOperationLogsRoute,
+  AuthenticatedIamRolesRoute: AuthenticatedIamRolesRoute,
   AuthenticatedModuleSlugRoute: AuthenticatedModuleSlugRoute,
+  AuthenticatedOperationsArticleStatsRoute:
+    AuthenticatedOperationsArticleStatsRoute,
+  AuthenticatedOperationsModelStatsRoute:
+    AuthenticatedOperationsModelStatsRoute,
+  AuthenticatedSystemConfigBodyInstructionsRoute:
+    AuthenticatedSystemConfigBodyInstructionsRoute,
+  AuthenticatedSystemConfigComputeLedgerRoute:
+    AuthenticatedSystemConfigComputeLedgerRoute,
+  AuthenticatedSystemConfigGlobalStorageRoute:
+    AuthenticatedSystemConfigGlobalStorageRoute,
+  AuthenticatedSystemConfigIndustryTemplatesRoute:
+    AuthenticatedSystemConfigIndustryTemplatesRoute,
+  AuthenticatedSystemConfigInstructionCategoriesRoute:
+    AuthenticatedSystemConfigInstructionCategoriesRoute,
+  AuthenticatedSystemConfigTitleInstructionsRoute:
+    AuthenticatedSystemConfigTitleInstructionsRoute,
   AuthenticatedAiModelsIndexRoute: AuthenticatedAiModelsIndexRoute,
   AuthenticatedApprovalsIndexRoute: AuthenticatedApprovalsIndexRoute,
   AuthenticatedDesignSystemIndexRoute: AuthenticatedDesignSystemIndexRoute,
   AuthenticatedUsersIndexRoute: AuthenticatedUsersIndexRoute,
+  AuthenticatedBusinessPluginsHotspotRadarRoute:
+    AuthenticatedBusinessPluginsHotspotRadarRoute,
+  AuthenticatedBusinessPluginsIndexRoute:
+    AuthenticatedBusinessPluginsIndexRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =

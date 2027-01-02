@@ -188,27 +188,87 @@ html.theme-switching *::after {
   animation: gf-tab-in-l 180ms var(--ease-standard);
 }
 
-/* 暗底认证页微网格与玻璃面板 */
-.gf-auth-showcase {
-  background-color: #0b1120;
+/* Draft 3.8 总管理后台独立双因素登录页左舞台：1:1 原版三层建筑背景（bg_light/dark.webp + 24px 0.75px 微点阵 + 90px 0.75px 建筑网格） */
+.gf-login-left-stage {
+  --login-title-color: #252b32;
+  --login-body-color: #505a68;
+  --login-logo-color: #292f36;
+  --login-dot-size: 0.75px;
+  --login-dot-gap: 24px;
+  --login-grid-line-size: 0.75px;
+  --login-grid-gap: 90px;
+  --login-dot-color: rgba(192, 199, 214, 0.34);
+  --login-grid-color: rgba(0, 93, 170, 0.17);
+  --login-grid-opacity: 0.25;
+  position: relative;
+  overflow: hidden;
+  background-color: #f7f9fc;
+}
+
+.gf-login-left-stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   background-image:
+    var(--gf-auth-bg, none),
     radial-gradient(
-      640px circle at 16% 18%,
-      color-mix(in srgb, var(--primary) 26%, transparent),
-      transparent 62%
+      680px circle at 18% 22%,
+      color-mix(in srgb, var(--primary) 16%, transparent),
+      transparent 65%
     ),
     radial-gradient(
-      520px circle at 88% 85%,
+      540px circle at 84% 82%,
       rgba(20, 222, 186, 0.12),
-      transparent 60%
-    ),
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+      transparent 62%
+    );
   background-size:
+    125% 130%,
     100% 100%,
-    100% 100%,
-    28px 28px,
-    28px 28px;
+    100% 100%;
+  background-position: center, center, center;
+}
+
+.gf-login-left-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(
+    var(--login-dot-color) var(--login-dot-size),
+    transparent var(--login-dot-size)
+  );
+  background-size: var(--login-dot-gap) var(--login-dot-gap);
+}
+
+.gf-login-left-stage .gf-architectural-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(
+      to right,
+      var(--login-grid-color) var(--login-grid-line-size),
+      transparent var(--login-grid-line-size)
+    ),
+    linear-gradient(
+      to bottom,
+      var(--login-grid-color) var(--login-grid-line-size),
+      transparent var(--login-grid-line-size)
+    );
+  background-size: var(--login-grid-gap) var(--login-grid-gap);
+  opacity: var(--login-grid-opacity);
+}
+
+.dark .gf-login-left-stage,
+:root[data-theme='dark'] .gf-login-left-stage {
+  --login-title-color: #f4f6fb;
+  --login-body-color: #9ba5b7;
+  --login-logo-color: #f4f6fb;
+  --login-dot-color: rgba(165, 200, 255, 0.09);
+  --login-grid-color: rgba(165, 200, 255, 0.18);
+  --login-grid-opacity: 0.3;
+  background-color: #07090e;
 }
 
 :root[data-motion='off'] .gf-page-enter,

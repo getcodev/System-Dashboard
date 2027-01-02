@@ -331,10 +331,11 @@ export function Users() {
       },
       {
         id: 'ledgerAttr',
-        accessorFn: (row) => (row.paid ? 'paid' : 'zero'),
+        accessorFn: (row) =>
+          row.paid || row.creditsConsumed > 0 ? 'paid' : 'zero',
         header: () => <span>账本属性</span>,
         cell: ({ row }) =>
-          row.original.paid ? (
+          row.original.paid || row.original.creditsConsumed > 0 ? (
             <Badge variant='neutral'>有流水保护</Badge>
           ) : (
             <Badge variant='warning'>零流水新号</Badge>
@@ -513,7 +514,7 @@ export function Users() {
                     </DropdownMenuItem>
                   )}
 
-                  {c.paid ? (
+                  {c.paid || c.creditsConsumed > 0 ? (
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <span tabIndex={0} className='block'>
@@ -524,7 +525,7 @@ export function Users() {
                         </span>
                       </TooltipTrigger>
                       <TooltipContent side='left'>
-                        财务账本红线：已产生付费或算力流水的客户严禁物理删除，仅允许停用
+                        该客户已产生财务/算力账本流水，严禁物理删除，仅允许停用（D-12）
                       </TooltipContent>
                     </Tooltip>
                   ) : (

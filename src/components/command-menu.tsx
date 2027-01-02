@@ -33,30 +33,54 @@ export function CommandMenu() {
 
   return (
     <CommandDialog modal open={open} onOpenChange={setOpen}>
-      <CommandInput placeholder='输入模块名称快速跳转或执行全局命令...' />
+      <CommandInput placeholder='输入模块名称快速跳转（全部 26 个视图）或执行全局命令...' />
       <CommandList>
         <ScrollArea type='hover' className='h-80 pe-1'>
           <CommandEmpty>未找到匹配的模块或命令</CommandEmpty>
           {sidebarData.navGroups.map((group) => (
             <CommandGroup key={group.title} heading={group.title}>
-              {group.items.map((navItem, i) => {
-                if (!navItem.url) return null
+              {group.items.flatMap((navItem, i) => {
+                if (navItem.items) {
+                  return navItem.items.map((sub, j) => {
+                    const SubIcon = sub.icon || navItem.icon
+                    return (
+                      <CommandItem
+                        key={`${sub.url}-${i}-${j}`}
+                        value={`${group.title} ${navItem.title} ${sub.title} ${sub.url}`}
+                        onSelect={() => {
+                          runCommand(() => navigate({ to: sub.url as never }))
+                        }}
+                      >
+                        {SubIcon && (
+                          <SubIcon className='size-4 text-[var(--foreground-tertiary)]' />
+                        )}
+                        <span>{sub.title}</span>
+                        <span className='ms-auto text-xs text-[var(--foreground-muted)]'>
+                          {navItem.title}
+                        </span>
+                      </CommandItem>
+                    )
+                  })
+                }
+
                 const Icon = navItem.icon
-                return (
+                return [
                   <CommandItem
                     key={`${navItem.url}-${i}`}
-                    value={`${group.title} ${navItem.title}`}
+                    value={`${group.title} ${navItem.title} ${navItem.url}`}
                     onSelect={() => {
-                      runCommand(() => navigate({ to: navItem.url }))
+                      runCommand(() => navigate({ to: navItem.url as never }))
                     }}
                   >
-                    {Icon && <Icon className='size-4 text-[var(--foreground-tertiary)]' />}
+                    {Icon && (
+                      <Icon className='size-4 text-[var(--foreground-tertiary)]' />
+                    )}
                     <span>{navItem.title}</span>
                     <span className='ms-auto text-xs text-[var(--foreground-muted)]'>
                       {group.title}
                     </span>
-                  </CommandItem>
-                )
+                  </CommandItem>,
+                ]
               })}
             </CommandGroup>
           ))}
@@ -78,12 +102,12 @@ export function CommandMenu() {
               onSelect={() =>
                 runCommand(() => {
                   resetAllMockData()
-                  appMessage.success('已重置全部仿真业务数据')
+                  appMessage.success('已重置全量业务仿真数据')
                 })
               }
             >
               <RotateCcw className='size-4' />
-              <span>重置仿真业务数据</span>
+              <span>重置全量业务仿真数据</span>
             </CommandItem>
           </CommandGroup>
         </ScrollArea>
