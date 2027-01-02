@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { type ColumnDef, useTable } from '@tanstack/react-table'
 import {
   Activity,
   Calculator,
-  Edit3,
+  CopyPlus,
+  MoreHorizontal,
   Plus,
   RotateCcw,
   Trash2,
@@ -20,12 +22,22 @@ import {
   type PlatformWorkDetailResp,
 } from '@/contracts/admin-dto'
 import { appMessage } from '@/lib/feedback'
+import { extractAvatarChar } from '@/lib/formatters'
+import { cn } from '@/lib/utils'
 import {
   aiModelsAdminService,
   notifyAdminError,
   useHasAdminPerm,
 } from '@/services/admin'
 import { NumberStepper } from '@/components/biz'
+import {
+  DataTableColumnHeader,
+  DataTableFacetedFilter,
+  type DataTableFeatures,
+  dataTableFeatures,
+  DataTableFilterCard,
+  DataTablePanel,
+} from '@/components/data-table'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
 import { PasswordInput } from '@/components/password-input'
@@ -40,9 +52,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from '@/components/ui/hover-card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Popconfirm } from '@/components/ui/popconfirm'
 import { Progress } from '@/components/ui/progress'
 import {
   Select,
@@ -60,15 +83,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   Tooltip,
   TooltipContent,
@@ -90,6 +105,11 @@ export function AiModelsGovernanceHub() {
   const [credentials, setCredentials] = useState<PlatformCredentialItem[]>([])
   const [providers, setProviders] = useState<PlatformProviderItem[]>([])
   const [logs, setLogs] = useState<PlatformModelCallLogItem[]>([])
+  const [latencyMap, setLatencyMap] = useState<Record<string, number>>({
+    ch_deepseek_v3_main: 382,
+    ch_doubao_seed_lite: 214,
+    ch_deepseek_r1: 645,
+  })
 
   // 15 项纵向体检抽屉
   const [workDetail, setWorkDetail] = useState<PlatformWorkDetailResp | null>(
@@ -159,7 +179,7 @@ export function AiModelsGovernanceHub() {
         aiModelsAdminService.listPools(),
         aiModelsAdminService.listCredentials(),
         aiModelsAdminService.listProviders(),
-        aiModelsAdminService.listCallLogs({ page: 1, pageSize: 50 }),
+        aiModelsAdminService.listCallLogs({ page: 1, pageSize: 60 }),
       ])
       setBilling(bl)
       setChannels(chs)
@@ -168,7 +188,7 @@ export function AiModelsGovernanceHub() {
       setProviders(pvs)
       setLogs(lgs.list)
     } catch (err) {
-      notifyAdminError(err, '加载大模型六层治理数据失败')
+      notifyAdminError(err, '加载大模型调度池数据失败')
     }
   }, [])
 
@@ -176,40 +196,63 @@ export function AiModelsGovernanceHub() {
     void loadAll()
   }, [loadAll])
 
-  const openChannelDrawer = (ch?: PlatformModelChannelItem) => {
-    if (ch) {
-      setEditingCh(ch)
-      setChName(ch.name)
-      setChProvider(ch.provider)
-      setChModelCode(ch.modelCode)
-      setChCredId(ch.credentialId || 'inline')
-      setChApiKey('')
-      setChInputPrice(String(ch.inputPrice))
-      setChOutputPrice(String(ch.outputPrice))
-      setChWeight(ch.weight)
-      setChPriority(ch.priority)
-      setChConcurrency(ch.concurrencyLimit)
-      setChArticleEnabled(ch.articleEnabled)
-      setChAgentEnabled(ch.agentEnabled)
-      setChEnabled(ch.enabled)
-    } else {
-      setEditingCh(null)
-      setChName('')
-      setChProvider('deepseek')
-      setChModelCode('deepseek-chat')
-      setChCredId(credentials[0]?.id || 'inline')
-      setChApiKey('')
-      setChInputPrice('2.0')
-      setChOutputPrice('8.0')
-      setChWeight(80)
-      setChPriority(1)
-      setChConcurrency(40)
-      setChArticleEnabled(true)
-      setChAgentEnabled(false)
-      setChEnabled(true)
+  const openBillingModal = useCallback(() => {
+    if (!billing) return
+    setBlCreditsPerRmb(billing.creditsPerRmb)
+    setBlMultiplier(billing.multiplier)
+    setBlPreFreeze(billing.preFreezeCredits)
+    setBlMinCredits(billing.minCreditsPerArticle)
+    setBlMaxSwitches(billing.maxChannelSwitches)
+    setBillingOpen(true)
+  }, [billing])
+
+  const openChannelDrawer = useCallback(
+    (ch?: PlatformModelChannelItem, isCopy = false) => {
+      if (ch) {
+        setEditingCh(isCopy ? null : ch)
+        setChName(isCopy ? `${ch.name}（副本）` : ch.name)
+        setChProvider(ch.provider)
+        setChModelCode(ch.modelCode)
+        setChCredId(ch.credentialId || 'inline')
+        setChApiKey('')
+        setChInputPrice(String(ch.inputPrice))
+        setChOutputPrice(String(ch.outputPrice))
+        setChWeight(ch.weight)
+        setChPriority(ch.priority)
+        setChConcurrency(ch.concurrencyLimit)
+        setChArticleEnabled(ch.articleEnabled)
+        setChAgentEnabled(ch.agentEnabled)
+        setChEnabled(isCopy ? false : ch.enabled)
+      } else {
+        setEditingCh(null)
+        setChName('')
+        setChProvider('deepseek')
+        setChModelCode('deepseek-chat')
+        setChCredId(credentials[0]?.id || 'inline')
+        setChApiKey('')
+        setChInputPrice('2.0')
+        setChOutputPrice('8.0')
+        setChWeight(80)
+        setChPriority(1)
+        setChConcurrency(40)
+        setChArticleEnabled(true)
+        setChAgentEnabled(false)
+        setChEnabled(true)
+      }
+      setChOpen(true)
+    },
+    [credentials]
+  )
+
+  const handleTestChannel = useCallback(async (ch: PlatformModelChannelItem) => {
+    try {
+      const r = await aiModelsAdminService.testChannel(ch.id)
+      setLatencyMap((prev) => ({ ...prev, [ch.id]: r.latencyMs }))
+      appMessage.success(`通道测速完成（${r.latencyMs}ms）：${r.sampleReply}`)
+    } catch (err) {
+      notifyAdminError(err, '通道连通性测速未通过')
     }
-    setChOpen(true)
-  }
+  }, [])
 
   const handleSaveChannel = async () => {
     try {
@@ -231,17 +274,919 @@ export function AiModelsGovernanceHub() {
         },
         editingCh?.id
       )
-      appMessage.success('模型通道已保存并双向同步至核心业务调度池')
+      appMessage.success('模型通道配置已保存并同步至资源池')
       setChOpen(false)
       await loadAll()
     } catch (err) {
-      notifyAdminError(err, '保存模型通道被计费防白嫖规则拦截')
+      notifyAdminError(err, '保存通道未通过单价与凭据校验')
     }
   }
 
-  const coolingCount =
-    channels.filter((c) => Boolean(c.cooldownUntil)).length +
-    credentials.filter((c) => Boolean(c.cooldownUntil)).length
+  /* ==================== Tab 1: 模型通道配置 7 列单行化 ==================== */
+  const channelColumns = useMemo<
+    ColumnDef<DataTableFeatures, PlatformModelChannelItem>[]
+  >(
+    () => [
+      {
+        id: 'channelEntity',
+        accessorFn: (r) =>
+          `${r.name} ${r.providerLabel} ${r.provider} ${r.modelCode}`,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='通道名称 / 模型编码' />
+        ),
+        cell: ({ row }) => {
+          const ch = row.original
+          return (
+            <div className='flex max-w-[270px] min-w-[210px] items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {extractAvatarChar(ch.providerLabel, '模')}
+              </span>
+              <div className='flex min-w-0 flex-col gap-0.5'>
+                <button
+                  type='button'
+                  onClick={() => openChannelDrawer(ch)}
+                  className='truncate text-start text-[14px] leading-5 font-medium text-foreground underline-offset-3 hover:text-primary hover:underline'
+                >
+                  {ch.name}
+                </button>
+                <div className='truncate font-mono text-xs text-[var(--foreground-muted)]'>
+                  {ch.provider} · {ch.modelCode}
+                </div>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        accessorKey: 'credentialMode',
+        header: () => <span>凭据来源</span>,
+        cell: ({ row }) => {
+          const ch = row.original
+          return (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className='inline-flex cursor-default whitespace-nowrap'>
+                  <Badge
+                    variant={
+                      ch.credentialMode === 'shared' ? 'primary' : 'neutral'
+                    }
+                  >
+                    {ch.credentialMode === 'shared' ? '共享账号池' : '独立密钥'}
+                  </Badge>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className='text-xs'>
+                {ch.credentialName} ({ch.apiKeyMasked})
+              </TooltipContent>
+            </Tooltip>
+          )
+        },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'pricing',
+        accessorFn: (r) => r.inputPrice + r.outputPrice,
+        header: ({ column }) => (
+          <DataTableColumnHeader
+            column={column}
+            title='输入 / 输出单价'
+            align='right'
+          />
+        ),
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const ch = row.original
+          const unpriced = ch.inputPrice <= 0 && ch.outputPrice <= 0
+          return (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  className={cn(
+                    'cursor-default font-mono text-[13px] whitespace-nowrap tabular-nums',
+                    unpriced
+                      ? 'font-medium text-[var(--danger-fg)]'
+                      : 'text-foreground'
+                  )}
+                >
+                  ¥{ch.inputPrice.toFixed(1)} / ¥{ch.outputPrice.toFixed(1)}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className='text-xs'>
+                计价单位：元 / 百万 Token
+              </TooltipContent>
+            </Tooltip>
+          )
+        },
+      },
+      {
+        id: 'poolTags',
+        accessorFn: (r) => {
+          const tags: string[] = []
+          if (r.articleEnabled) tags.push('article')
+          if (r.agentEnabled) tags.push('agent')
+          if (tags.length === 0) tags.push('none')
+          return tags.join(',')
+        },
+        header: () => <span className='ps-5'>挂载资源池</span>,
+        meta: { className: 'ps-5!' },
+        cell: ({ row }) => {
+          const ch = row.original
+          const names: string[] = []
+          if (ch.articleEnabled) names.push('主力写作池')
+          if (ch.agentEnabled) names.push('智能体池')
+          const summaryLabel =
+            names.length === 0
+              ? '未入池'
+              : names.length === 1
+                ? names[0]!
+                : `${names[0]} +${names.length - 1}`
+
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <span className='inline-flex cursor-default whitespace-nowrap'>
+                  <Badge variant={names.length > 0 ? 'info' : 'neutral'}>
+                    {summaryLabel}
+                  </Badge>
+                </span>
+              </HoverCardTrigger>
+              <HoverCardContent className='w-56 p-3 text-xs'>
+                <div className='mb-1.5 border-b border-[var(--row-border)] pb-1 font-medium text-[var(--foreground-strong)]'>
+                  路由权重与并发配额
+                </div>
+                <div className='space-y-1'>
+                  <div className='flex justify-between'>
+                    <span className='text-[var(--foreground-tertiary)]'>
+                      挂载池明细
+                    </span>
+                    <span className='text-foreground'>
+                      {names.join('、') || '暂未入池'}
+                    </span>
+                  </div>
+                  <div className='flex justify-between'>
+                    <span className='text-[var(--foreground-tertiary)]'>
+                      路由优先级 / 权重
+                    </span>
+                    <span className='font-mono tabular-nums'>
+                      P{ch.priority} · 权重 {ch.weight}
+                    </span>
+                  </div>
+                  <div className='flex justify-between'>
+                    <span className='text-[var(--foreground-tertiary)]'>
+                      并发槽位上限
+                    </span>
+                    <span className='font-mono tabular-nums'>
+                      {ch.activeConcurrency} / {ch.concurrencyLimit} 路
+                    </span>
+                  </div>
+                </div>
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+        filterFn: (row, _id, value) => {
+          if (!Array.isArray(value) || value.length === 0) return true
+          const ch = row.original
+          return value.some(
+            (v) =>
+              (v === 'article' && ch.articleEnabled) ||
+              (v === 'agent' && ch.agentEnabled) ||
+              (v === 'none' && !ch.articleEnabled && !ch.agentEnabled)
+          )
+        },
+      },
+      {
+        id: 'latency',
+        accessorFn: (r) => latencyMap[r.id] ?? 9999,
+        header: () => <span>连通延迟</span>,
+        cell: ({ row }) => {
+          const ch = row.original
+          if (ch.cooldownUntil) {
+            return (
+              <span className='inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-[var(--danger-fg)]'>
+                <span className='size-1.5 rounded-full bg-[var(--danger)]' />
+                冷却隔离中
+              </span>
+            )
+          }
+          const ms = latencyMap[ch.id]
+          if (!ms) {
+            return (
+              <span className='inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-[var(--foreground-muted)]'>
+                <span className='size-1.5 rounded-full bg-[var(--g-400)]' />
+                待测速
+              </span>
+            )
+          }
+          return (
+            <span className='inline-flex items-center gap-1.5 font-mono text-xs whitespace-nowrap text-[var(--foreground-secondary)] tabular-nums'>
+              <span
+                className={cn(
+                  'size-1.5 rounded-full',
+                  ms < 500 ? 'bg-[var(--success)]' : 'bg-[var(--warning)]'
+                )}
+              />
+              {ms}ms
+            </span>
+          )
+        },
+      },
+      {
+        id: 'enabledFilter',
+        accessorFn: (r) =>
+          r.cooldownUntil ? 'cooling' : r.enabled ? 'enabled' : 'disabled',
+        header: () => <span>启用状态</span>,
+        cell: ({ row }) => {
+          const ch = row.original
+          return (
+            <div className='inline-flex items-center gap-2 whitespace-nowrap'>
+              <Switch
+                checked={ch.enabled}
+                disabled={!canManage}
+                onCheckedChange={async (checked) => {
+                  try {
+                    await aiModelsAdminService.saveChannel(
+                      {
+                        name: ch.name,
+                        provider: ch.provider,
+                        modelCode: ch.modelCode,
+                        enabled: checked,
+                      },
+                      ch.id
+                    )
+                    appMessage.success(
+                      `通道「${ch.name}」已${checked ? '启用' : '停用'}`
+                    )
+                    await loadAll()
+                  } catch (err) {
+                    notifyAdminError(err, '启用通道被单价核验规则拦截')
+                  }
+                }}
+              />
+            </div>
+          )
+        },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'providerFilter',
+        accessorKey: 'provider',
+        header: () => <span>供应商</span>,
+        cell: ({ row }) => (
+          <span className='text-xs whitespace-nowrap'>
+            {row.original.providerLabel}
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const ch = row.original
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={() => openChannelDrawer(ch)}
+              >
+                编辑
+              </Button>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={() => void handleTestChannel(ch)}
+              >
+                测速
+              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant='ghost' size='icon-xs' aria-label='更多操作'>
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-48'>
+                  <DropdownMenuItem
+                    onClick={async () => {
+                      const wd = await aiModelsAdminService.getWorkDetail(ch.id)
+                      setWorkDetail(wd)
+                    }}
+                  >
+                    <Activity className='size-3.5' />
+                    查看 15 项运行诊断
+                  </DropdownMenuItem>
+                  {canManage && (
+                    <DropdownMenuItem onClick={openBillingModal}>
+                      <Calculator className='size-3.5' />
+                      调整全局计费倍率
+                    </DropdownMenuItem>
+                  )}
+                  {ch.cooldownUntil && canManage && (
+                    <DropdownMenuItem
+                      onClick={async () => {
+                        await aiModelsAdminService.clearChannelCooldown(ch.id)
+                        appMessage.success('已解除通道冷却隔离')
+                        await loadAll()
+                      }}
+                    >
+                      <RotateCcw className='size-3.5' />
+                      解除冷却隔离
+                    </DropdownMenuItem>
+                  )}
+                  {canManage && (
+                    <DropdownMenuItem
+                      onClick={() => openChannelDrawer(ch, true)}
+                    >
+                      <CopyPlus className='size-3.5' />
+                      复制新建通道
+                    </DropdownMenuItem>
+                  )}
+                  {canManage && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant='destructive'
+                        onClick={async () => {
+                          try {
+                            await aiModelsAdminService.deleteChannel(ch.id)
+                            appMessage.success(`已删除模型通道「${ch.name}」`)
+                            await loadAll()
+                          } catch (err) {
+                            notifyAdminError(err, '删除通道未通过')
+                          }
+                        }}
+                      >
+                        <Trash2 className='size-3.5' />
+                        删除通道
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [
+      canManage,
+      handleTestChannel,
+      latencyMap,
+      loadAll,
+      openBillingModal,
+      openChannelDrawer,
+    ]
+  )
+
+  const channelTable = useTable({
+    features: dataTableFeatures,
+    data: channels,
+    columns: channelColumns,
+    initialState: {
+      pagination: { pageIndex: 0, pageSize: 10 },
+      columnVisibility: { providerFilter: false },
+    },
+  })
+
+  /* ==================== Tab 2: 故障转移资源池 ==================== */
+  const poolColumns = useMemo<
+    ColumnDef<DataTableFeatures, PlatformModelPoolItem>[]
+  >(
+    () => [
+      {
+        id: 'poolEntity',
+        accessorFn: (r) => `${r.name} ${r.code}`,
+        header: () => <span>资源池名称 / 编码</span>,
+        cell: ({ row }) => {
+          const p = row.original
+          return (
+            <div className='flex items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {extractAvatarChar(p.name, '池')}
+              </span>
+              <div className='flex flex-col gap-0.5'>
+                <span className='text-[14px] leading-5 font-medium text-foreground'>
+                  {p.name}
+                </span>
+                <span className='font-mono text-xs text-[var(--foreground-muted)]'>
+                  {p.code}
+                </span>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        id: 'poolKind',
+        accessorFn: (r) => (r.isCore ? 'core' : 'custom'),
+        header: () => <span>池类型</span>,
+        cell: ({ row }) => (
+          <Badge
+            variant={row.original.isCore ? 'warning' : 'neutral'}
+            className='whitespace-nowrap'
+          >
+            {row.original.isCore ? '系统核心池' : '自定义扩展池'}
+          </Badge>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'members',
+        accessorFn: (r) => r.channels.length,
+        header: () => <span>挂载通道成员</span>,
+        cell: ({ row }) => {
+          const p = row.original
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <span className='cursor-default border-b border-dashed border-[var(--foreground-muted)]/45 text-[13px] whitespace-nowrap text-[var(--foreground-secondary)]'>
+                  共 <span className='font-mono'>{p.channels.length}</span> 路通道
+                </span>
+              </HoverCardTrigger>
+              <HoverCardContent className='w-64 p-3 text-xs'>
+                <div className='mb-1.5 font-medium text-[var(--foreground-strong)]'>
+                  故障转移优先级序列
+                </div>
+                <div className='space-y-1'>
+                  {p.channels.map((m) => (
+                    <div key={m.channelId} className='flex justify-between'>
+                      <span className='truncate'>
+                        {m.channelName || m.channelId}
+                      </span>
+                      <span className='font-mono text-[var(--foreground-tertiary)]'>
+                        P{m.priority}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+      },
+      {
+        accessorKey: 'maxChannelSwitches',
+        header: () => <div className='text-end'>最大容灾切路</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap tabular-nums'>
+            {row.original.maxChannelSwitches} 次
+          </span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const pool = row.original
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={() => {
+                  setEditingPool(pool)
+                  setPlCode(pool.code)
+                  setPlName(pool.name)
+                  setPlSwitches(pool.maxChannelSwitches)
+                  setPlChannelIds(pool.channels.map((m) => m.channelId))
+                  setPoolOpen(true)
+                }}
+              >
+                编排
+              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant='ghost' size='icon-xs' aria-label='池操作'>
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-40'>
+                  {canManage &&
+                    (pool.isCore ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span tabIndex={0} className='block'>
+                            <DropdownMenuItem variant='destructive' disabled>
+                              <Trash2 className='size-3.5' />
+                              删除资源池
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side='left'>
+                          系统核心资源池不可删除
+                        </TooltipContent>
+                      </Tooltip>
+                    ) : (
+                      <DropdownMenuItem
+                        variant='destructive'
+                        onClick={async () => {
+                          await aiModelsAdminService.deletePool(pool.id)
+                          appMessage.success('自定义资源池已删除')
+                          await loadAll()
+                        }}
+                      >
+                        <Trash2 className='size-3.5' />
+                        删除资源池
+                      </DropdownMenuItem>
+                    ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [canManage, loadAll]
+  )
+
+  const poolTable = useTable({
+    features: dataTableFeatures,
+    data: pools,
+    columns: poolColumns,
+    initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
+  })
+
+  /* ==================== Tab 3: 供应商共享账号（44px Progress 单行预算比值） ==================== */
+  const credColumns = useMemo<
+    ColumnDef<DataTableFeatures, PlatformCredentialItem>[]
+  >(
+    () => [
+      {
+        id: 'credEntity',
+        accessorFn: (r) => `${r.name} ${r.providerLabel} ${r.apiKeyMasked}`,
+        header: () => <span>共享账号名称 / 脱敏密钥</span>,
+        cell: ({ row }) => {
+          const cred = row.original
+          return (
+            <div className='flex items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {extractAvatarChar(cred.providerLabel, '钥')}
+              </span>
+              <div className='flex flex-col gap-0.5'>
+                <span className='text-[14px] leading-5 font-medium text-foreground'>
+                  {cred.name}
+                </span>
+                <span className='font-mono text-xs text-[var(--foreground-muted)]'>
+                  {cred.apiKeyMasked}
+                </span>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        accessorKey: 'providerCode',
+        header: () => <span>所属供应商</span>,
+        cell: ({ row }) => (
+          <Badge variant='neutral' className='whitespace-nowrap'>
+            {row.original.providerLabel}
+          </Badge>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'budgetUsage',
+        accessorFn: (r) => r.usedToday,
+        header: () => <span>今日预算消耗</span>,
+        cell: ({ row }) => {
+          const cred = row.original
+          const pct =
+            cred.dailyQuota > 0
+              ? Math.min(100, Math.round((cred.usedToday / cred.dailyQuota) * 100))
+              : 0
+          const usedYuan = Math.round(cred.usedToday / 100)
+          const quotaYuan = Math.round(cred.dailyQuota / 100)
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <div className='inline-flex cursor-default items-center gap-2 whitespace-nowrap'>
+                  <Progress
+                    value={pct}
+                    tone={pct >= 85 ? 'warning' : 'primary'}
+                    className='h-1.5 w-11'
+                  />
+                  <span className='font-mono text-xs text-[var(--foreground-secondary)] tabular-nums'>
+                    ¥{usedYuan} / ¥{quotaYuan}
+                  </span>
+                </div>
+              </HoverCardTrigger>
+              <HoverCardContent className='w-56 p-3 text-xs'>
+                <div className='space-y-1'>
+                  <div className='flex justify-between'>
+                    <span className='text-[var(--foreground-tertiary)]'>
+                      已用算力点数
+                    </span>
+                    <span className='font-mono tabular-nums'>
+                      {cred.usedToday.toLocaleString()} /{' '}
+                      {cred.dailyQuota.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className='flex justify-between'>
+                    <span className='text-[var(--foreground-tertiary)]'>
+                      并发 / 速率上限
+                    </span>
+                    <span className='font-mono tabular-nums'>
+                      {cred.activeConcurrency}/{cred.concurrencyLimit} ·{' '}
+                      {cred.rpmLimit} RPM
+                    </span>
+                  </div>
+                </div>
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+      },
+      {
+        accessorKey: 'boundChannelCount',
+        header: () => <div className='text-end'>绑定通道</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap tabular-nums'>
+            {row.original.boundChannelCount} 路
+          </span>
+        ),
+      },
+      {
+        id: 'credState',
+        accessorFn: (r) => (r.enabled ? 'enabled' : 'disabled'),
+        header: () => <span className='ps-5'>状态</span>,
+        meta: { className: 'ps-5!' },
+        cell: ({ row }) => (
+          <StatusBadge
+            tone={row.original.enabled ? 'success' : 'neutral'}
+            label={row.original.enabled ? '正常供电' : '已停用'}
+          />
+        ),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const cred = row.original
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={() => {
+                  setEditingCred(cred)
+                  setCrName(cred.name)
+                  setCrProvider(cred.providerCode)
+                  setCrApiKey('')
+                  setCrDailyQuota(cred.dailyQuota)
+                  setCredOpen(true)
+                }}
+              >
+                编辑
+              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant='ghost' size='icon-xs' aria-label='凭据操作'>
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-44'>
+                  {canManage &&
+                    (cred.boundChannelCount > 0 ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span tabIndex={0} className='block'>
+                            <DropdownMenuItem variant='destructive' disabled>
+                              <Trash2 className='size-3.5' />
+                              删除共享账号
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side='left'>
+                          仍被 {cred.boundChannelCount} 条通道引用，请先解绑
+                        </TooltipContent>
+                      </Tooltip>
+                    ) : (
+                      <DropdownMenuItem
+                        variant='destructive'
+                        onClick={async () => {
+                          await aiModelsAdminService.deleteCredential(cred.id)
+                          appMessage.success('共享账号凭据已删除')
+                          await loadAll()
+                        }}
+                      >
+                        <Trash2 className='size-3.5' />
+                        删除共享账号
+                      </DropdownMenuItem>
+                    ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [canManage, loadAll]
+  )
+
+  const credTable = useTable({
+    features: dataTableFeatures,
+    data: credentials,
+    columns: credColumns,
+    initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
+  })
+
+  /* ==================== Tab 4 & Tab 5: 供应商字典 & 调用日志 ==================== */
+  const prvColumns = useMemo<
+    ColumnDef<DataTableFeatures, PlatformProviderItem>[]
+  >(
+    () => [
+      {
+        id: 'prvEntity',
+        accessorFn: (r) => `${r.name} ${r.code}`,
+        header: () => <span>供应商名称 / 编码</span>,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-2.5'>
+            <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+              {extractAvatarChar(row.original.name, '厂')}
+            </span>
+            <div className='flex flex-col gap-0.5'>
+              <span className='text-[14px] leading-5 font-medium text-foreground'>
+                {row.original.name}
+              </span>
+              <span className='font-mono text-xs text-[var(--foreground-muted)]'>
+                {row.original.code}
+              </span>
+            </div>
+          </div>
+        ),
+      },
+      {
+        accessorKey: 'defaultEndpoint',
+        header: () => <span>默认接口地址</span>,
+        cell: ({ row }) => (
+          <span className='font-mono text-xs whitespace-nowrap text-[var(--foreground-secondary)]'>
+            {row.original.defaultEndpoint || '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'prvKind',
+        accessorFn: (r) => (r.isBuiltin ? 'builtin' : 'custom'),
+        header: () => <span>来源类型</span>,
+        cell: ({ row }) => (
+          <Badge variant={row.original.isBuiltin ? 'primary' : 'neutral'}>
+            {row.original.isBuiltin ? '系统内置' : '自定义兼容'}
+          </Badge>
+        ),
+      },
+      {
+        accessorKey: 'channelCount',
+        header: () => <div className='text-end'>关联通道</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap tabular-nums'>
+            {row.original.channelCount} 路
+          </span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const pv = row.original
+          return (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant='ghost' size='icon-xs' aria-label='供应商操作'>
+                  <MoreHorizontal className='size-4' />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='w-40'>
+                <DropdownMenuItem
+                  disabled={pv.isBuiltin || pv.channelCount > 0 || !canManage}
+                  variant='destructive'
+                  onClick={async () => {
+                    await aiModelsAdminService.deleteProvider(pv.id)
+                    appMessage.success('自定义供应商已删除')
+                    await loadAll()
+                  }}
+                >
+                  <Trash2 className='size-3.5' />
+                  删除供应商
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
+        },
+      },
+    ],
+    [canManage, loadAll]
+  )
+
+  const prvTable = useTable({
+    features: dataTableFeatures,
+    data: providers,
+    columns: prvColumns,
+    initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
+  })
+
+  const logColumns = useMemo<
+    ColumnDef<DataTableFeatures, PlatformModelCallLogItem>[]
+  >(
+    () => [
+      {
+        id: 'logEntity',
+        accessorFn: (r) => `${r.callUid} ${r.companyName} ${r.channelName}`,
+        header: () => <span>调用单号 / 时间</span>,
+        cell: ({ row }) => (
+          <div className='flex flex-col gap-0.5'>
+            <span className='font-mono text-[13px] font-medium text-foreground'>
+              {row.original.callUid}
+            </span>
+            <span className='font-mono text-xs text-[var(--foreground-muted)]'>
+              {row.original.startedAt}
+            </span>
+          </div>
+        ),
+      },
+      {
+        accessorKey: 'companyName',
+        header: () => <span>归属客户</span>,
+        cell: ({ row }) => (
+          <span className='text-[13px] whitespace-nowrap text-[var(--foreground-secondary)]'>
+            {row.original.companyName}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'channelName',
+        header: () => <span>命中通道</span>,
+        cell: ({ row }) => (
+          <span className='text-xs whitespace-nowrap text-foreground'>
+            {row.original.channelName}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'totalTokens',
+        header: () => <div className='text-end'>消耗 Token</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap tabular-nums'>
+            {row.original.totalTokens.toLocaleString()}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'durationMs',
+        header: () => <div className='text-end'>推理耗时</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => (
+          <span className='font-mono text-xs whitespace-nowrap text-[var(--foreground-tertiary)] tabular-nums'>
+            {(row.original.durationMs / 1000).toFixed(2)}s
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'status',
+        header: () => <span className='ps-5'>状态</span>,
+        meta: { className: 'ps-5!' },
+        cell: ({ row }) => (
+          <StatusBadge
+            tone={row.original.status === 'succeeded' ? 'success' : 'danger'}
+            label={row.original.status === 'succeeded' ? '成功' : '异常'}
+          />
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+    ],
+    []
+  )
+
+  const logTable = useTable({
+    features: dataTableFeatures,
+    data: logs,
+    columns: logColumns,
+    initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
+  })
 
   return (
     <>
@@ -252,684 +1197,293 @@ export function AiModelsGovernanceHub() {
       />
 
       <Main>
-        {/* 第 1 层：全局算力计费汇率与 24h 熔断冷却状态顶条 */}
-        {billing && (
-          <div className='flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--surface-border)] bg-[var(--surface)] px-4 py-2.5 text-xs shadow-[var(--shadow-card)]'>
-            <div className='flex flex-wrap items-center gap-3 font-mono tabular-nums'>
-              <span className='inline-flex items-center gap-1.5 font-sans font-medium text-[var(--foreground-strong)]'>
-                <Calculator className='size-4 text-primary' />
-                第六层全局计费汇率：
-              </span>
-              <span>1 元 = {billing.creditsPerRmb} 算力</span>
-              <span>·</span>
-              <span>倍率 {billing.multiplier}x</span>
-              <span>·</span>
-              <span>预冻结 {billing.preFreezeCredits} 点</span>
-              <span>·</span>
-              <span>单篇保底 {billing.minCreditsPerArticle} 点</span>
-              <span>·</span>
-              <span>最大切路重试 {billing.maxChannelSwitches} 次</span>
-            </div>
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) =>
+            void navigate({
+              to: '/ai-models',
+              search: {
+                tab: v as
+                  | 'channels'
+                  | 'pools'
+                  | 'credentials'
+                  | 'providers'
+                  | 'logs',
+              },
+              replace: true,
+            })
+          }
+          className='gap-3.5'
+        >
+          <div className='flex flex-wrap items-center justify-between gap-2 border-b border-[var(--row-border)] pb-0.5'>
+            <TabsList variant='underline' className='w-auto border-b-0'>
+              <TabsTrigger value='channels'>模型通道配置</TabsTrigger>
+              <TabsTrigger value='pools'>故障转移资源池</TabsTrigger>
+              <TabsTrigger value='credentials'>供应商共享账号</TabsTrigger>
+              <TabsTrigger value='providers'>供应商字典</TabsTrigger>
+              <TabsTrigger value='logs'>调用实时台账</TabsTrigger>
+            </TabsList>
 
-            <div className='flex items-center gap-2'>
-              {coolingCount > 0 && (
-                <Badge variant='danger'>冷却隔离中 {coolingCount} 项</Badge>
-              )}
-              {canManage && (
-                <Button
-                  variant='outline'
-                  size='xs'
-                  onClick={() => {
-                    setBlCreditsPerRmb(billing.creditsPerRmb)
-                    setBlMultiplier(billing.multiplier)
-                    setBlPreFreeze(billing.preFreezeCredits)
-                    setBlMinCredits(billing.minCreditsPerArticle)
-                    setBlMaxSwitches(billing.maxChannelSwitches)
-                    setBillingOpen(true)
-                  }}
-                >
-                  调整汇率系数 (rev.{billing.revision})
-                </Button>
-              )}
-            </div>
+            {billing && (
+              <div className='flex items-center gap-2 pb-1.5 text-xs text-[var(--foreground-tertiary)]'>
+                <span className='hidden font-mono sm:inline'>
+                  计费基准：1元={billing.creditsPerRmb}点 × {billing.multiplier}x
+                </span>
+                {canManage && (
+                  <Button
+                    variant='outline'
+                    size='xs'
+                    onClick={openBillingModal}
+                  >
+                    <Calculator className='size-3.5' />
+                    计费倍率配置
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
-        )}
 
-        {/* 修正 4 硬约束：列表型多 Tab 页将 5-Tab TabsList 内聚融合于首张控制白卡顶栏 */}
-        <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-          <div className='border-b border-[var(--row-border)] px-4 pt-1'>
-            <Tabs
-              value={activeTab}
-              onValueChange={(v) =>
-                void navigate({
-                  to: '/ai-models',
-                  search: {
-                    tab: v as
-                      | 'channels'
-                      | 'pools'
-                      | 'credentials'
-                      | 'providers'
-                      | 'logs',
-                  },
-                  replace: true,
-                })
+          {/* Tab 1: 模型通道配置 */}
+          <TabsContent value='channels' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={channelTable}
+              searchKey='channelEntity'
+              searchPlaceholder='搜索通道名称、供应商或模型编码...'
+              extraLeft={
+                <>
+                  <DataTableFacetedFilter
+                    column={channelTable.getColumn('providerFilter')}
+                    title='供应商'
+                    options={providers.map((p) => ({
+                      label: p.name,
+                      value: p.code,
+                    }))}
+                  />
+                  <DataTableFacetedFilter
+                    column={channelTable.getColumn('credentialMode')}
+                    title='凭据模式'
+                    options={[
+                      { label: '共享账号池', value: 'shared' },
+                      { label: '独立密钥', value: 'inline' },
+                    ]}
+                  />
+                  <DataTableFacetedFilter
+                    column={channelTable.getColumn('poolTags')}
+                    title='所属资源池'
+                    options={[
+                      { label: '主力写作池', value: 'article' },
+                      { label: '智能体池', value: 'agent' },
+                      { label: '暂未入池', value: 'none' },
+                    ]}
+                  />
+                </>
               }
-            >
-              <TabsList variant='underline' className='border-b-0'>
-                <TabsTrigger value='channels'>
-                  1. 模型通道 ({channels.length})
-                </TabsTrigger>
-                <TabsTrigger value='pools'>
-                  2. 业务调度池 ({pools.length})
-                </TabsTrigger>
-                <TabsTrigger value='credentials'>
-                  3. 共享上游凭据 ({credentials.length})
-                </TabsTrigger>
-                <TabsTrigger value='providers'>
-                  4. 供应商字典 ({providers.length})
-                </TabsTrigger>
-                <TabsTrigger value='logs'>
-                  5. 实时调用审计 ({logs.length})
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
+              statusTabs={{
+                columnId: 'enabledFilter',
+                allValue: 'all',
+                options: [
+                  { value: 'all', label: '全部', count: channels.length },
+                  {
+                    value: 'enabled',
+                    label: '在线服务',
+                    count: channels.filter(
+                      (c) => c.enabled && !c.cooldownUntil
+                    ).length,
+                    dotColor: 'var(--success)',
+                  },
+                  {
+                    value: 'cooling',
+                    label: '冷却隔离',
+                    count: channels.filter((c) => Boolean(c.cooldownUntil))
+                      .length,
+                    dotColor: 'var(--danger)',
+                  },
+                  {
+                    value: 'disabled',
+                    label: '已停用',
+                    count: channels.filter(
+                      (c) => !c.enabled && !c.cooldownUntil
+                    ).length,
+                    dotColor: 'var(--g-400)',
+                  },
+                ],
+              }}
+            />
 
-          <div className='flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[var(--foreground-tertiary)]'>
-            <span>
-              {activeTab === 'channels' &&
-                '通道启用且挂载文章池/智能体池时强制校验单价 > 0；开关双入池自动双向同步 article_generation 与 ai_agent 核心池。'}
-              {activeTab === 'pools' &&
-                '核心池 article_generation 与 ai_agent 受契约保护不可删除；自定义扩展池支持按客户或插件定向绑定。'}
-              {activeTab === 'credentials' &&
-                '多条通道可复用同一企业共享账号统一管控并发、RPM/TPM 窗口与每日总额度。'}
-              {activeTab === 'providers' &&
-                '系统内置 4 大主流厂商 + 自定义 OpenAI 兼容协议供应商字典。'}
-              {activeTab === 'logs' &&
-                '实时记录平台托管池与客户自有 API Key 直连的每次推理耗时、Token 与异常错误码。'}
-            </span>
+            <DataTablePanel
+              table={channelTable}
+              entityLabel='条模型推理通道'
+              onRefresh={() => void loadAll()}
+              columnLabels={{
+                credentialMode: '凭据来源',
+                pricing: '输入 / 输出单价',
+                poolTags: '挂载资源池',
+                latency: '连通延迟',
+                enabledFilter: '启用状态',
+                providerFilter: '供应商',
+              }}
+              actions={
+                canManage && (
+                  <Button size='sm' onClick={() => openChannelDrawer()}>
+                    <Plus className='size-3.5' />
+                    新建模型通道
+                  </Button>
+                )
+              }
+            />
+          </TabsContent>
 
-            {canManage && activeTab === 'channels' && (
-              <Button size='sm' onClick={() => openChannelDrawer()}>
-                <Plus className='size-3.5' />
-                新建模型通道
-              </Button>
-            )}
-            {canManage && activeTab === 'pools' && (
-              <Button
-                size='sm'
-                onClick={() => {
-                  setEditingPool(null)
-                  setPlCode('')
-                  setPlName('')
-                  setPlSwitches(2)
-                  setPlChannelIds([])
-                  setPoolOpen(true)
-                }}
-              >
-                <Plus className='size-3.5' />
-                新建自定义调度池
-              </Button>
-            )}
-            {canManage && activeTab === 'credentials' && (
-              <Button
-                size='sm'
-                onClick={() => {
-                  setEditingCred(null)
-                  setCrName('')
-                  setCrProvider('deepseek')
-                  setCrApiKey('')
-                  setCrDailyQuota(50000)
-                  setCredOpen(true)
-                }}
-              >
-                <Plus className='size-3.5' />
-                录入共享账号凭据
-              </Button>
-            )}
-            {canManage && activeTab === 'providers' && (
-              <Button
-                size='sm'
-                onClick={() => {
-                  setEditingPrv(null)
-                  setPvCode('')
-                  setPvName('')
-                  setPvEndpoint('')
-                  setPrvOpen(true)
-                }}
-              >
-                <Plus className='size-3.5' />
-                新增兼容供应商
-              </Button>
-            )}
-          </div>
-        </div>
+          {/* Tab 2: 故障转移资源池 */}
+          <TabsContent value='pools' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={poolTable}
+              searchKey='poolEntity'
+              searchPlaceholder='搜索资源池名称或编码...'
+              extraLeft={
+                <DataTableFacetedFilter
+                  column={poolTable.getColumn('poolKind')}
+                  title='池类型'
+                  options={[
+                    { label: '系统核心池', value: 'core' },
+                    { label: '自定义扩展池', value: 'custom' },
+                  ]}
+                />
+              }
+            />
+            <DataTablePanel
+              table={poolTable}
+              entityLabel='个路由资源池'
+              onRefresh={() => void loadAll()}
+              actions={
+                canManage && (
+                  <Button
+                    size='sm'
+                    onClick={() => {
+                      setEditingPool(null)
+                      setPlCode('')
+                      setPlName('')
+                      setPlSwitches(2)
+                      setPlChannelIds([])
+                      setPoolOpen(true)
+                    }}
+                  >
+                    <Plus className='size-3.5' />
+                    新建扩展资源池
+                  </Button>
+                )
+              }
+            />
+          </TabsContent>
 
-        {/* 下卡：5-Tab 对应数据工作台 */}
-        <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-          {activeTab === 'channels' && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>通道名称与模型编码</TableHead>
-                  <TableHead>凭据模式</TableHead>
-                  <TableHead className='text-end'>单价 (¥/百万Tok)</TableHead>
-                  <TableHead className='text-end'>并发 / 权重</TableHead>
-                  <TableHead className='ps-6'>双核心池同步</TableHead>
-                  <TableHead>健康与启用</TableHead>
-                  <TableHead className='text-end'>诊断与操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {channels.map((ch) => (
-                  <TableRow key={ch.id}>
-                    <TableCell>
-                      <div className='text-[13px] font-medium text-foreground'>
-                        {ch.name}
-                      </div>
-                      <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                        {ch.providerLabel} · {ch.modelCode}
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-xs'>
-                      <Badge
-                        variant={
-                          ch.credentialMode === 'shared' ? 'primary' : 'neutral'
-                        }
-                      >
-                        {ch.credentialMode === 'shared'
-                          ? '共享账号'
-                          : '独立密钥'}
-                      </Badge>
-                      <div className='mt-0.5 truncate font-mono text-[11px] text-[var(--foreground-tertiary)]'>
-                        {ch.credentialName}
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-end font-mono text-xs tabular-nums'>
-                      <div
-                        className={
-                          ch.inputPrice <= 0 && ch.outputPrice <= 0
-                            ? 'font-medium text-[var(--danger-fg)]'
-                            : 'text-foreground'
-                        }
-                      >
-                        入 ¥{ch.inputPrice} / 出 ¥{ch.outputPrice}
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-end font-mono text-xs tabular-nums'>
-                      <div>
-                        活跃 {ch.activeConcurrency}/{ch.concurrencyLimit}
-                      </div>
-                      <div className='text-[var(--foreground-muted)]'>
-                        P{ch.priority} · 权重 {ch.weight}
-                      </div>
-                    </TableCell>
-                    <TableCell className='ps-6'>
-                      <div className='flex flex-wrap gap-1'>
-                        {ch.articleEnabled && (
-                          <Badge variant='primary'>文章池</Badge>
-                        )}
-                        {ch.agentEnabled && (
-                          <Badge variant='info'>智能体池</Badge>
-                        )}
-                        {!ch.articleEnabled && !ch.agentEnabled && (
-                          <span className='text-xs text-[var(--foreground-muted)]'>
-                            未入核心池
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className='flex items-center gap-2'>
-                        <Switch
-                          checked={ch.enabled}
-                          disabled={!canManage}
-                          onCheckedChange={async (checked) => {
-                            try {
-                              await aiModelsAdminService.saveChannel(
-                                {
-                                  name: ch.name,
-                                  provider: ch.provider,
-                                  modelCode: ch.modelCode,
-                                  enabled: checked,
-                                },
-                                ch.id
-                              )
-                              appMessage.success(
-                                `通道「${ch.name}」已${checked ? '启用' : '停用'}`
-                              )
-                              await loadAll()
-                            } catch (err) {
-                              notifyAdminError(err, '启用通道被计费保护拦截')
-                            }
-                          }}
-                        />
-                        {ch.cooldownUntil ? (
-                          <StatusBadge tone='danger' label='冷却隔离中' />
-                        ) : (
-                          <StatusBadge
-                            tone={ch.enabled ? 'success' : 'neutral'}
-                            label={ch.enabled ? '在线' : '停用'}
-                          />
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-end'>
-                      <div className='flex items-center justify-end gap-1'>
-                        <Button
-                          variant='outline'
-                          size='xs'
-                          onClick={async () => {
-                            const wd = await aiModelsAdminService.getWorkDetail(
-                              ch.id
-                            )
-                            setWorkDetail(wd)
-                          }}
-                        >
-                          <Activity className='size-3.5' />
-                          15项体检
-                        </Button>
-                        <Button
-                          variant='ghost'
-                          size='xs'
-                          onClick={async () => {
-                            const r = await aiModelsAdminService.testChannel(
-                              ch.id
-                            )
-                            appMessage.success(r.sampleReply)
-                          }}
-                        >
-                          <Zap className='size-3.5' />
-                          测活
-                        </Button>
-                        {ch.cooldownUntil && canManage && (
-                          <Button
-                            variant='ghost'
-                            size='xs'
-                            className='text-[var(--warning-fg)]'
-                            onClick={async () => {
-                              await aiModelsAdminService.clearChannelCooldown(
-                                ch.id
-                              )
-                              appMessage.success('已手工解除通道冷却')
-                              await loadAll()
-                            }}
-                          >
-                            <RotateCcw className='size-3.5' />
-                            解冷
-                          </Button>
-                        )}
-                        <Button
-                          variant='ghost'
-                          size='icon-xs'
-                          aria-label='编辑通道'
-                          onClick={() => openChannelDrawer(ch)}
-                        >
-                          <Edit3 className='size-3.5' />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          {/* Tab 3: 供应商共享账号 */}
+          <TabsContent value='credentials' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={credTable}
+              searchKey='credEntity'
+              searchPlaceholder='搜索共享账号名称或脱敏密钥...'
+              extraLeft={
+                <DataTableFacetedFilter
+                  column={credTable.getColumn('providerCode')}
+                  title='供应商'
+                  options={providers.map((p) => ({
+                    label: p.name,
+                    value: p.code,
+                  }))}
+                />
+              }
+            />
+            <DataTablePanel
+              table={credTable}
+              entityLabel='个供应商共享账号'
+              onRefresh={() => void loadAll()}
+              actions={
+                canManage && (
+                  <Button
+                    size='sm'
+                    onClick={() => {
+                      setEditingCred(null)
+                      setCrName('')
+                      setCrProvider('deepseek')
+                      setCrApiKey('')
+                      setCrDailyQuota(50000)
+                      setCredOpen(true)
+                    }}
+                  >
+                    <Plus className='size-3.5' />
+                    录入共享账号
+                  </Button>
+                )
+              }
+            />
+          </TabsContent>
 
-          {activeTab === 'pools' && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>调度池名称与编码</TableHead>
-                  <TableHead>性质</TableHead>
-                  <TableHead>池内挂载通道成员</TableHead>
-                  <TableHead className='text-end'>最大切路次数</TableHead>
-                  <TableHead className='text-end'>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {pools.map((pool) => (
-                  <TableRow key={pool.id}>
-                    <TableCell>
-                      <div className='text-[13px] font-medium text-foreground'>
-                        {pool.name}
-                      </div>
-                      <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                        {pool.code}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      {pool.isCore ? (
-                        <Badge variant='warning'>系统核心池</Badge>
-                      ) : (
-                        <Badge variant='neutral'>自定义池</Badge>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className='flex flex-wrap gap-1'>
-                        {pool.channels.map((m) => (
-                          <Badge
-                            key={m.channelId}
-                            variant={m.enabled ? 'primary' : 'neutral'}
-                          >
-                            P{m.priority} · {m.channelName || m.channelId}
-                          </Badge>
-                        ))}
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-end font-mono tabular-nums'>
-                      {pool.maxChannelSwitches} 次
-                    </TableCell>
-                    <TableCell className='text-end'>
-                      <div className='flex items-center justify-end gap-1'>
-                        <Button
-                          variant='outline'
-                          size='xs'
-                          onClick={() => {
-                            setEditingPool(pool)
-                            setPlCode(pool.code)
-                            setPlName(pool.name)
-                            setPlSwitches(pool.maxChannelSwitches)
-                            setPlChannelIds(
-                              pool.channels.map((m) => m.channelId)
-                            )
-                            setPoolOpen(true)
-                          }}
-                        >
-                          编排成员
-                        </Button>
-                        {canManage &&
-                          (pool.isCore ? (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <span tabIndex={0} className='inline-flex'>
-                                  <Button
-                                    variant='ghost'
-                                    size='icon-xs'
-                                    disabled
-                                    aria-label='核心池禁删'
-                                  >
-                                    <Trash2 className='size-3.5' />
-                                  </Button>
-                                </span>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                核心调度池受契约保护禁止删除
-                              </TooltipContent>
-                            </Tooltip>
-                          ) : (
-                            <Popconfirm
-                              variant='destructive'
-                              title={`删除调度池「${pool.name}」？`}
-                              onConfirm={async () => {
-                                await aiModelsAdminService.deletePool(pool.id)
-                                appMessage.success('自定义调度池已删除')
-                                await loadAll()
-                              }}
-                            >
-                              <Button
-                                variant='ghost'
-                                size='icon-xs'
-                                aria-label='删除调度池'
-                                className='text-[var(--danger-fg)]'
-                              >
-                                <Trash2 className='size-3.5' />
-                              </Button>
-                            </Popconfirm>
-                          ))}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          {/* Tab 4: 供应商字典 */}
+          <TabsContent value='providers' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={prvTable}
+              searchKey='prvEntity'
+              searchPlaceholder='搜索供应商名称或编码...'
+            />
+            <DataTablePanel
+              table={prvTable}
+              entityLabel='家模型供应商'
+              onRefresh={() => void loadAll()}
+              actions={
+                canManage && (
+                  <Button
+                    size='sm'
+                    onClick={() => {
+                      setEditingPrv(null)
+                      setPvCode('')
+                      setPvName('')
+                      setPvEndpoint('')
+                      setPrvOpen(true)
+                    }}
+                  >
+                    <Plus className='size-3.5' />
+                    新增兼容供应商
+                  </Button>
+                )
+              }
+            />
+          </TabsContent>
 
-          {activeTab === 'credentials' && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>共享账号名称与脱敏密钥</TableHead>
-                  <TableHead>供应商</TableHead>
-                  <TableHead>今日预算消耗水位</TableHead>
-                  <TableHead className='text-end'>并发 / RPM 上限</TableHead>
-                  <TableHead className='text-end'>绑定通道数</TableHead>
-                  <TableHead className='text-end'>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {credentials.map((cred) => {
-                  const pct =
-                    cred.dailyQuota > 0
-                      ? Math.round((cred.usedToday / cred.dailyQuota) * 100)
-                      : 0
-                  return (
-                    <TableRow key={cred.id}>
-                      <TableCell>
-                        <div className='text-[13px] font-medium text-foreground'>
-                          {cred.name}
-                        </div>
-                        <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                          {cred.apiKeyMasked}
-                        </div>
-                      </TableCell>
-                      <TableCell className='text-xs'>
-                        {cred.providerLabel}
-                      </TableCell>
-                      <TableCell className='min-w-[180px]'>
-                        <div className='mb-1 flex justify-between font-mono text-xs tabular-nums'>
-                          <span>
-                            {cred.usedToday.toLocaleString()} /{' '}
-                            {cred.dailyQuota.toLocaleString()}
-                          </span>
-                          <span>{pct}%</span>
-                        </div>
-                        <Progress
-                          value={pct}
-                          tone={pct >= 80 ? 'warning' : 'primary'}
-                          className='h-1.5'
-                        />
-                      </TableCell>
-                      <TableCell className='text-end font-mono text-xs tabular-nums'>
-                        {cred.activeConcurrency}/{cred.concurrencyLimit} ·{' '}
-                        {cred.rpmLimit} RPM
-                      </TableCell>
-                      <TableCell className='text-end font-mono tabular-nums'>
-                        {cred.boundChannelCount} 条
-                      </TableCell>
-                      <TableCell className='text-end'>
-                        <div className='flex items-center justify-end gap-1'>
-                          <Button
-                            variant='outline'
-                            size='xs'
-                            onClick={() => {
-                              setEditingCred(cred)
-                              setCrName(cred.name)
-                              setCrProvider(cred.providerCode)
-                              setCrApiKey('')
-                              setCrDailyQuota(cred.dailyQuota)
-                              setCredOpen(true)
-                            }}
-                          >
-                            编辑
-                          </Button>
-                          {canManage &&
-                            (cred.boundChannelCount > 0 ? (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span tabIndex={0} className='inline-flex'>
-                                    <Button
-                                      variant='ghost'
-                                      size='icon-xs'
-                                      disabled
-                                      aria-label='绑定中凭据禁删'
-                                    >
-                                      <Trash2 className='size-3.5' />
-                                    </Button>
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent>
-                                  仍被 {cred.boundChannelCount} 条通道引用，禁止删除
-                                </TooltipContent>
-                              </Tooltip>
-                            ) : (
-                              <Popconfirm
-                                variant='destructive'
-                                title={`删除零绑定凭据「${cred.name}」？`}
-                                onConfirm={async () => {
-                                  await aiModelsAdminService.deleteCredential(
-                                    cred.id
-                                  )
-                                  appMessage.success('共享凭据已删除')
-                                  await loadAll()
-                                }}
-                              >
-                                <Button
-                                  variant='ghost'
-                                  size='icon-xs'
-                                  aria-label='删除凭据'
-                                  className='text-[var(--danger-fg)]'
-                                >
-                                  <Trash2 className='size-3.5' />
-                                </Button>
-                              </Popconfirm>
-                            ))}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          )}
-
-          {activeTab === 'providers' && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>供应商名称与编码</TableHead>
-                  <TableHead>默认 Base Endpoint</TableHead>
-                  <TableHead>类型</TableHead>
-                  <TableHead className='text-end'>通道数</TableHead>
-                  <TableHead className='text-end'>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {providers.map((pv) => (
-                  <TableRow key={pv.id}>
-                    <TableCell>
-                      <div className='text-[13px] font-medium text-foreground'>
-                        {pv.name}
-                      </div>
-                      <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                        {pv.code}
-                      </div>
-                    </TableCell>
-                    <TableCell className='font-mono text-xs text-[var(--foreground-secondary)]'>
-                      {pv.defaultEndpoint || '-'}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={pv.isBuiltin ? 'primary' : 'neutral'}>
-                        {pv.isBuiltin ? '系统内置' : '自定义兼容'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='text-end font-mono tabular-nums'>
-                      {pv.channelCount}
-                    </TableCell>
-                    <TableCell className='text-end'>
-                      {!pv.isBuiltin && pv.channelCount === 0 && canManage ? (
-                        <Popconfirm
-                          variant='destructive'
-                          title={`删除自定义供应商「${pv.name}」？`}
-                          onConfirm={async () => {
-                            await aiModelsAdminService.deleteProvider(pv.id)
-                            appMessage.success('自定义供应商已删除')
-                            await loadAll()
-                          }}
-                        >
-                          <Button
-                            variant='ghost'
-                            size='xs'
-                            className='text-[var(--danger-fg)]'
-                          >
-                            删除
-                          </Button>
-                        </Popconfirm>
-                      ) : (
-                        <span className='text-xs text-[var(--foreground-muted)]'>
-                          受保护
-                        </span>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-
-          {activeTab === 'logs' && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>调用单号与时间</TableHead>
-                  <TableHead>客户企业与业务场景</TableHead>
-                  <TableHead>路由通道与模型</TableHead>
-                  <TableHead className='text-end'>Tokens / 折算成本</TableHead>
-                  <TableHead className='text-end'>耗时</TableHead>
-                  <TableHead className='ps-5'>状态与错误</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {logs.map((lg) => (
-                  <TableRow key={lg.id}>
-                    <TableCell className='font-mono text-xs tabular-nums'>
-                      <div>{lg.callUid}</div>
-                      <div className='text-[var(--foreground-muted)]'>
-                        {lg.startedAt}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className='text-xs font-medium text-foreground'>
-                        {lg.companyName}
-                      </div>
-                      <div className='text-xs text-[var(--foreground-tertiary)]'>
-                        {lg.purpose} ({lg.providerScope})
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className='text-xs font-medium'>{lg.channelName}</div>
-                      <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                        {lg.modelCode}
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-end font-mono text-xs tabular-nums'>
-                      <div>{lg.totalTokens.toLocaleString()} Tok</div>
-                      <div className='text-primary'>
-                        ¥{lg.estimatedCostRmb.toFixed(4)}
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-end font-mono text-xs tabular-nums'>
-                      {(lg.durationMs / 1000).toFixed(2)}s
-                    </TableCell>
-                    <TableCell className='max-w-[220px] ps-5'>
-                      <StatusBadge
-                        tone={lg.status === 'succeeded' ? 'success' : 'danger'}
-                        label={lg.status}
-                      />
-                      {lg.errorMessage && (
-                        <div className='truncate font-mono text-[11px] text-[var(--danger-fg)]'>
-                          {lg.errorMessage}
-                        </div>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </div>
+          {/* Tab 5: 调用实时台账 */}
+          <TabsContent value='logs' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={logTable}
+              searchKey='logEntity'
+              searchPlaceholder='搜索调用单号、企业客户或命中通道...'
+              statusTabs={{
+                columnId: 'status',
+                allValue: 'all',
+                options: [
+                  { value: 'all', label: '全部', count: logs.length },
+                  {
+                    value: 'succeeded',
+                    label: '成功',
+                    count: logs.filter((l) => l.status === 'succeeded').length,
+                    dotColor: 'var(--success)',
+                  },
+                  {
+                    value: 'failed',
+                    label: '异常',
+                    count: logs.filter((l) => l.status !== 'succeeded').length,
+                    dotColor: 'var(--danger)',
+                  },
+                ],
+              }}
+            />
+            <DataTablePanel
+              table={logTable}
+              entityLabel='条实时调用记录'
+              onRefresh={() => void loadAll()}
+            />
+          </TabsContent>
+        </Tabs>
       </Main>
 
-      {/* 720px 通道 15 项纵向实时体检抽屉 (GET /work-detail) */}
+      {/* 720px 通道 15 项纵向实时诊断抽屉 */}
       <Sheet
         open={Boolean(workDetail)}
         onOpenChange={(op) => !op && setWorkDetail(null)}
@@ -937,10 +1491,10 @@ export function AiModelsGovernanceHub() {
         <SheetContent size='lg'>
           <SheetHeader>
             <SheetTitle>
-              通道 15 项纵向实时诊断 · {workDetail?.channel.name}
+              通道 15 项运行实时诊断 · {workDetail?.channel.name}
             </SheetTitle>
             <SheetDescription className='font-mono'>
-              采样时刻：{workDetail?.sampledAt} · {workDetail?.channel.modelCode}
+              采样时间：{workDetail?.sampledAt} · {workDetail?.channel.modelCode}
             </SheetDescription>
           </SheetHeader>
           {workDetail && (
@@ -980,7 +1534,7 @@ export function AiModelsGovernanceHub() {
                   ],
                   [
                     '11. 最近成功响应',
-                    workDetail.diagnostics.lastSuccessAt || '-',
+                    workDetail.diagnostics.lastSuccessAt || '—',
                   ],
                   [
                     '12. 最近异常时刻',
@@ -990,14 +1544,8 @@ export function AiModelsGovernanceHub() {
                     '13. 通道冷却截止',
                     workDetail.diagnostics.channelCooldownUntil || '未冷却',
                   ],
-                  [
-                    '14. 挂载路由池',
-                    workDetail.diagnostics.routePoolStatus,
-                  ],
-                  [
-                    '15. 最近异常消息',
-                    workDetail.diagnostics.lastErrorMessage,
-                  ],
+                  ['14. 挂载资源池', workDetail.diagnostics.routePoolStatus],
+                  ['15. 最近异常摘要', workDetail.diagnostics.lastErrorMessage],
                 ].map(([k, v]) => (
                   <div
                     key={k}
@@ -1027,7 +1575,7 @@ export function AiModelsGovernanceHub() {
               {editingCh ? `编辑模型通道 · ${editingCh.name}` : '新建模型推理通道'}
             </SheetTitle>
             <SheetDescription>
-              支持一键套用官方模型预设，开启双入池开关将自动同步更新核心调度池成员。
+              支持一键套用官方模型预设，开启双资源池挂载开关将自动同步更新路由池成员。
             </SheetDescription>
           </SheetHeader>
           <div className='flex-1 space-y-4 overflow-y-auto p-5'>
@@ -1084,7 +1632,7 @@ export function AiModelsGovernanceHub() {
                 </Select>
               </div>
               <div className='space-y-1.5'>
-                <Label>上游模型编码 (modelCode)</Label>
+                <Label>上游模型编码</Label>
                 <Input
                   value={chModelCode}
                   onChange={(e) => setChModelCode(e.target.value)}
@@ -1098,12 +1646,10 @@ export function AiModelsGovernanceHub() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value='inline'>
-                      通道独立 API Key（写后不回传）
-                    </SelectItem>
+                    <SelectItem value='inline'>通道独立密钥（加密保存）</SelectItem>
                     {credentials.map((c) => (
                       <SelectItem key={c.id} value={c.id}>
-                        共享：{c.name}
+                        共享账号：{c.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1112,9 +1658,7 @@ export function AiModelsGovernanceHub() {
 
               {chCredId === 'inline' && (
                 <div className='space-y-1.5 sm:col-span-2'>
-                  <Label>
-                    独立 API Key（编辑态留空保持原密钥不变）
-                  </Label>
+                  <Label>独立接口密钥（编辑时留空保持原密钥不变）</Label>
                   <PasswordInput
                     value={chApiKey}
                     onChange={(e) => setChApiKey(e.target.value)}
@@ -1128,7 +1672,7 @@ export function AiModelsGovernanceHub() {
               )}
 
               <div className='space-y-1.5'>
-                <Label>输入单价（元 / 百万 Tokens）</Label>
+                <Label>输入单价（元 / 百万 Token）</Label>
                 <Input
                   value={chInputPrice}
                   onChange={(e) => setChInputPrice(e.target.value)}
@@ -1136,7 +1680,7 @@ export function AiModelsGovernanceHub() {
                 />
               </div>
               <div className='space-y-1.5'>
-                <Label>输出单价（元 / 百万 Tokens）</Label>
+                <Label>输出单价（元 / 百万 Token）</Label>
                 <Input
                   value={chOutputPrice}
                   onChange={(e) => setChOutputPrice(e.target.value)}
@@ -1154,7 +1698,7 @@ export function AiModelsGovernanceHub() {
                 />
               </div>
               <div className='space-y-1.5'>
-                <Label>同优先级负载权重 & 并发上限</Label>
+                <Label>同级负载权重 & 并发上限</Label>
                 <div className='flex gap-2'>
                   <NumberStepper
                     size='sm'
@@ -1177,14 +1721,14 @@ export function AiModelsGovernanceHub() {
 
             <div className='space-y-2 rounded-[10px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 text-xs'>
               <div className='flex items-center justify-between'>
-                <span>同步加入「平台文章生成主力池 (article_generation)」</span>
+                <span>挂载至「平台文章生成主力调度池」</span>
                 <Switch
                   checked={chArticleEnabled}
                   onCheckedChange={setChArticleEnabled}
                 />
               </div>
               <div className='flex items-center justify-between'>
-                <span>同步加入「AI 智能体与热点池 (ai_agent)」</span>
+                <span>挂载至「AI 智能体与热点分析调度池」</span>
                 <Switch
                   checked={chAgentEnabled}
                   onCheckedChange={setChAgentEnabled}
@@ -1192,7 +1736,7 @@ export function AiModelsGovernanceHub() {
               </div>
               <div className='flex items-center justify-between border-t border-[var(--row-border)] pt-2'>
                 <span className='font-medium text-foreground'>
-                  立即启用该通道参与线上路由
+                  启用该通道参与线上调度（启用前自动核验单价大于 0）
                 </span>
                 <Switch checked={chEnabled} onCheckedChange={setChEnabled} />
               </div>
@@ -1207,6 +1751,7 @@ export function AiModelsGovernanceHub() {
               取消
             </Button>
             <Button size='sm' onClick={() => void handleSaveChannel()}>
+              <Zap className='size-3.5' />
               保存通道配置
             </Button>
           </SheetFooter>
@@ -1217,10 +1762,9 @@ export function AiModelsGovernanceHub() {
       <Dialog open={billingOpen} onOpenChange={setBillingOpen}>
         <DialogContent size='sm'>
           <DialogHeader>
-            <DialogTitle>调整全局算力计费汇率与保底阈值</DialogTitle>
+            <DialogTitle>调整全局算力计费倍率与保底规则</DialogTitle>
             <DialogDescription>
-              PUT /api/system/platform-models/billing（乐观锁 revision=
-              {billing?.revision}）
+              修改后对新提交的文章生成与智能体推理任务即时生效，历史已结算流水保持原快照不变。
             </DialogDescription>
           </DialogHeader>
           <div className='grid grid-cols-2 gap-3.5'>
@@ -1292,11 +1836,11 @@ export function AiModelsGovernanceHub() {
                   setBillingOpen(false)
                   await loadAll()
                 } catch (err) {
-                  notifyAdminError(err, '更新计费汇率失败')
+                  notifyAdminError(err, '更新计费倍率失败')
                 }
               }}
             >
-              保存汇率
+              保存计费配置
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1307,13 +1851,13 @@ export function AiModelsGovernanceHub() {
         <DialogContent size='sm'>
           <DialogHeader>
             <DialogTitle>
-              {editingPool ? `编排调度池 · ${editingPool.name}` : '新建自定义调度池'}
+              {editingPool ? `编排资源池 · ${editingPool.name}` : '新建扩展资源池'}
             </DialogTitle>
           </DialogHeader>
           <div className='space-y-3'>
             <div className='grid grid-cols-2 gap-3'>
               <div className='space-y-1.5'>
-                <Label>调度池编码</Label>
+                <Label>资源池编码</Label>
                 <Input
                   value={plCode}
                   disabled={Boolean(editingPool?.isCore)}
@@ -1322,7 +1866,7 @@ export function AiModelsGovernanceHub() {
                 />
               </div>
               <div className='space-y-1.5'>
-                <Label>调度池名称</Label>
+                <Label>资源池名称</Label>
                 <Input
                   value={plName}
                   onChange={(e) => setPlName(e.target.value)}
@@ -1330,7 +1874,7 @@ export function AiModelsGovernanceHub() {
               </div>
             </div>
             <div className='space-y-1.5'>
-              <Label>勾选入池通道成员（自动双向同步通道入池标记）</Label>
+              <Label>勾选挂载通道成员</Label>
               <div className='space-y-1.5 rounded-[8px] border border-[var(--surface-border)] p-2.5'>
                 {channels.map((ch) => {
                   const hit = plChannelIds.includes(ch.id)
@@ -1387,12 +1931,12 @@ export function AiModelsGovernanceHub() {
                   },
                   editingPool?.id
                 )
-                appMessage.success('调度池成员已保存')
+                appMessage.success('资源池配置已保存')
                 setPoolOpen(false)
                 await loadAll()
               }}
             >
-              保存调度池
+              保存资源池
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1403,12 +1947,12 @@ export function AiModelsGovernanceHub() {
         <DialogContent size='sm'>
           <DialogHeader>
             <DialogTitle>
-              {editingCred ? '编辑共享账号凭据' : '录入共享上游账号凭据'}
+              {editingCred ? '编辑共享账号凭据' : '录入供应商共享账号'}
             </DialogTitle>
           </DialogHeader>
           <div className='space-y-3'>
             <div className='space-y-1.5'>
-              <Label>凭据备注名</Label>
+              <Label>账号备注名称</Label>
               <Input
                 value={crName}
                 onChange={(e) => setCrName(e.target.value)}
@@ -1430,17 +1974,17 @@ export function AiModelsGovernanceHub() {
               </Select>
             </div>
             <div className='space-y-1.5'>
-              <Label>API Key（编辑态留空不修改）</Label>
+              <Label>接口密钥（编辑时留空不修改）</Label>
               <PasswordInput
                 value={crApiKey}
                 onChange={(e) => setCrApiKey(e.target.value)}
                 placeholder={
-                  editingCred ? editingCred.apiKeyMasked : '输入上游密钥...'
+                  editingCred ? editingCred.apiKeyMasked : '输入供应商密钥...'
                 }
               />
             </div>
             <div className='space-y-1.5'>
-              <Label>每日预算配额上限</Label>
+              <Label>每日预算配额上限（算力点）</Label>
               <NumberStepper
                 size='sm'
                 value={crDailyQuota}
@@ -1491,7 +2035,7 @@ export function AiModelsGovernanceHub() {
       <Dialog open={prvOpen} onOpenChange={setPrvOpen}>
         <DialogContent size='sm'>
           <DialogHeader>
-            <DialogTitle>新增自定义 OpenAI 兼容供应商</DialogTitle>
+            <DialogTitle>新增自定义兼容供应商</DialogTitle>
           </DialogHeader>
           <div className='space-y-3'>
             <div className='space-y-1.5'>
@@ -1511,7 +2055,7 @@ export function AiModelsGovernanceHub() {
               />
             </div>
             <div className='space-y-1.5'>
-              <Label>默认 Base URL</Label>
+              <Label>默认接口地址</Label>
               <Input
                 value={pvEndpoint}
                 onChange={(e) => setPvEndpoint(e.target.value)}

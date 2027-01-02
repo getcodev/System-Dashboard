@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
-  AlertTriangle,
   CheckCircle2,
   HardDrive,
   Save,
+  ShieldCheck,
   Trash2,
   Zap,
 } from 'lucide-react'
@@ -13,6 +13,7 @@ import {
   type StorageProviderCode,
 } from '@/contracts/admin-dto'
 import { appMessage } from '@/lib/feedback'
+import { cn } from '@/lib/utils'
 import {
   notifyAdminError,
   storageAdminService,
@@ -37,13 +38,6 @@ import { Badge, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { Switch } from '@/components/ui/switch'
 
@@ -106,7 +100,7 @@ export function GlobalStorageConfig() {
 
   const handleSave = async () => {
     if (!endpoint.trim() || !bucket.trim() || !accessKeyId.trim()) {
-      appMessage.warning('请完整填写 Endpoint、Bucket 与 AccessKeyId')
+      appMessage.warning('请完整填写接入地址、存储桶名称与访问密钥标识')
       return
     }
     setSaving(true)
@@ -126,9 +120,7 @@ export function GlobalStorageConfig() {
       setConfig(saved)
       setLocalRevision(saved.revision)
       setAccessKeySecret('')
-      appMessage.success(
-        `全局对象存储凭据已加密落库（最新 revision=${saved.revision}）`
-      )
+      appMessage.success('全局对象存储配置已加密保存')
     } catch (err) {
       notifyAdminError(err, '保存对象存储配置失败')
     } finally {
@@ -146,9 +138,9 @@ export function GlobalStorageConfig() {
         bucket: res.bucket,
         checkedAt: new Date().toTimeString().slice(0, 8),
       })
-      appMessage.success(`读写探针校验通过（往返耗时 ${res.latencyMs}ms）`)
+      appMessage.success(`对象存储读写连通性自检通过（往返耗时 ${res.latencyMs}ms）`)
     } catch (err) {
-      notifyAdminError(err, '对象存储连通性探测失败')
+      notifyAdminError(err, '对象存储连通性自检未通过')
     } finally {
       setProbing(false)
     }
@@ -163,90 +155,89 @@ export function GlobalStorageConfig() {
       />
 
       <Main>
-        <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-[1.45fr_1fr]'>
-          {/* 左卡：5 大云厂商配置表单（密钥单向写入不回传 + revision 乐观锁） */}
-          <div className='space-y-4 rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]'>
-            <div className='flex flex-wrap items-center justify-between gap-2 border-b border-[var(--row-border)] pb-3'>
-              <div className='flex items-center gap-2'>
-                <HardDrive className='size-4 text-primary' />
-                <span className='text-[15px] font-medium text-[var(--foreground-strong)]'>
-                  平台托管素材全局对象存储凭据
+        <div className='mx-auto w-full max-w-[980px] space-y-4'>
+          {/* 主配置白卡：驱动胶囊切换 + 脱敏密钥按需重填 + 右上角 [连通性自检] + [保存配置] */}
+          <div className='space-y-5 rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-card)]'>
+            <div className='flex flex-wrap items-center justify-between gap-3 border-b border-[var(--row-border)] pb-4'>
+              <div className='flex items-center gap-2.5'>
+                <span className='grid size-9 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-primary'>
+                  <HardDrive className='size-4' />
                 </span>
+                <div>
+                  <div className='flex items-center gap-2'>
+                    <span className='text-[15px] font-medium text-[var(--foreground-strong)]'>
+                      平台托管素材全局对象存储
+                    </span>
+                    {config ? (
+                      <StatusBadge
+                        tone={config.enabled ? 'success' : 'neutral'}
+                        label={config.enabled ? '托管服务运行中' : '已停用'}
+                      />
+                    ) : (
+                      <Badge variant='warning'>待初始化</Badge>
+                    )}
+                  </div>
+                  <div className='mt-0.5 text-xs text-[var(--foreground-tertiary)]'>
+                    为全平台企业客户文章配图、资质附件与分发适配包提供统一高可用云存储服务
+                  </div>
+                </div>
               </div>
+
               <div className='flex items-center gap-2'>
-                {config ? (
-                  <>
-                    <StatusBadge
-                      tone={config.enabled ? 'success' : 'neutral'}
-                      label={config.enabled ? '托管存储已启用' : '已停用'}
-                    />
-                    <Badge variant='neutral'>rev.{localRevision}</Badge>
-                  </>
-                ) : (
-                  <Badge variant='warning'>尚未配置凭据</Badge>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  loading={probing}
+                  disabled={!config}
+                  onClick={() => void handleProbe()}
+                >
+                  <Zap className='size-3.5 text-primary' />
+                  连通性自检
+                </Button>
+                {canManage && (
+                  <Button
+                    type='button'
+                    size='sm'
+                    loading={saving}
+                    onClick={() => void handleSave()}
+                  >
+                    <Save className='size-3.5' />
+                    保存配置
+                  </Button>
                 )}
               </div>
             </div>
 
-            <Alert variant='info' className='py-2.5'>
-              <StatusIcon tone='primary' size={16} />
-              <div className='min-w-0 flex-1'>
-                <AlertTitle className='flex flex-wrap items-center justify-between gap-2'>
-                  <span>密钥单向加密保护 (select: false)</span>
-                  {config && (
+            {/* 云存储驱动快速切换胶囊 */}
+            <div className='space-y-2'>
+              <Label>云存储驱动厂商</Label>
+              <div className='grid grid-cols-2 gap-2 sm:grid-cols-5'>
+                {STORAGE_PROVIDER_OPTIONS.map((opt) => {
+                  const active = provider === opt.value
+                  return (
                     <button
+                      key={opt.value}
                       type='button'
-                      onClick={() => {
-                        setLocalRevision(Math.max(0, localRevision - 1))
-                        appMessage.warning(
-                          '已模拟旧版本号 revision，点击保存可实测 409 乐观锁冲突保护'
-                        )
-                      }}
-                      className='inline-flex items-center gap-1 text-xs text-primary hover:underline'
+                      onClick={() => setProvider(opt.value)}
+                      className={cn(
+                        'flex h-9 items-center justify-center rounded-[8px] border px-3 text-[13px] transition-colors',
+                        active
+                          ? 'border-primary bg-[var(--primary-subtle)] font-medium text-primary'
+                          : 'border-[var(--surface-border)] bg-[var(--surface)] text-[var(--foreground-secondary)] hover:bg-[var(--surface-hover)]'
+                      )}
                     >
-                      <AlertTriangle className='size-3' />
-                      模拟并发 409
+                      {opt.label}
                     </button>
-                  )}
-                </AlertTitle>
-                <AlertDescription className='text-xs'>
-                  服务端使用 AES-256-GCM 加密存储 <code className='font-mono'>AccessKeySecret</code> 且永不向前端回传明文；编辑其他字段时将密钥框留空即自动保留原密钥。
-                </AlertDescription>
+                  )
+                })}
               </div>
-            </Alert>
+            </div>
 
-            <div className='grid grid-cols-1 gap-3.5 sm:grid-cols-2'>
-              <div className='space-y-1.5'>
-                <Label>云存储服务商 (5 家官方适配)</Label>
-                <Select
-                  value={provider}
-                  onValueChange={(v) => setProvider(v as StorageProviderCode)}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {STORAGE_PROVIDER_OPTIONS.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className='space-y-1.5'>
-                <Label>所属地域 (Region)</Label>
-                <Input
-                  value={region}
-                  onChange={(e) => setRegion(e.target.value)}
-                  placeholder='cn-hangzhou / ap-guangzhou / auto'
-                  className='font-mono'
-                />
-              </div>
-
+            {/* 分组表单字段 */}
+            <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
               <div className='space-y-1.5 sm:col-span-2'>
-                <Label>S3 / OSS API Endpoint</Label>
+                <Label>服务接入域名 (Endpoint)</Label>
                 <Input
                   value={endpoint}
                   onChange={(e) => setEndpoint(e.target.value)}
@@ -256,7 +247,17 @@ export function GlobalStorageConfig() {
               </div>
 
               <div className='space-y-1.5'>
-                <Label>存储桶名称 (Bucket)</Label>
+                <Label>所属地域标识 (Region)</Label>
+                <Input
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value)}
+                  placeholder='cn-hangzhou / ap-guangzhou / auto'
+                  className='font-mono'
+                />
+              </div>
+
+              <div className='space-y-1.5'>
+                <Label>存储空间名称 (Bucket)</Label>
                 <Input
                   value={bucket}
                   onChange={(e) => setBucket(e.target.value)}
@@ -266,17 +267,7 @@ export function GlobalStorageConfig() {
               </div>
 
               <div className='space-y-1.5'>
-                <Label>外网 CDN 公开访问加速域名</Label>
-                <Input
-                  value={publicBaseUrl}
-                  onChange={(e) => setPublicBaseUrl(e.target.value)}
-                  placeholder='https://cdn-assets.getfa.cn'
-                  className='font-mono'
-                />
-              </div>
-
-              <div className='space-y-1.5'>
-                <Label>AccessKey ID</Label>
+                <Label>访问密钥 ID (AccessKey ID)</Label>
                 <Input
                   value={accessKeyId}
                   onChange={(e) => setAccessKeyId(e.target.value)}
@@ -285,22 +276,32 @@ export function GlobalStorageConfig() {
               </div>
 
               <div className='space-y-1.5'>
-                <Label>AccessKey Secret（留空不改）</Label>
+                <Label>访问密钥密文（留空保持已存密钥不变）</Label>
                 <PasswordInput
                   value={accessKeySecret}
                   onChange={(e) => setAccessKeySecret(e.target.value)}
                   placeholder={
                     config
-                      ? `已存密钥：${config.accessKeySecretMasked}`
-                      : '首次配置必填密钥'
+                      ? `已加密存储：${config.accessKeySecretMasked}`
+                      : '首次配置请填入密钥'
                   }
+                />
+              </div>
+
+              <div className='space-y-1.5 sm:col-span-2'>
+                <Label>公网 CDN 分发加速域名</Label>
+                <Input
+                  value={publicBaseUrl}
+                  onChange={(e) => setPublicBaseUrl(e.target.value)}
+                  placeholder='https://cdn-assets.getfa.cn'
+                  className='font-mono'
                 />
               </div>
             </div>
 
-            <div className='grid grid-cols-1 gap-2.5 rounded-[8px] border border-[var(--row-border)] bg-[var(--surface-muted)] p-3 text-xs sm:grid-cols-2'>
+            <div className='grid grid-cols-1 gap-3 rounded-[10px] border border-[var(--row-border)] bg-[var(--surface-muted)] p-3.5 text-xs sm:grid-cols-2'>
               <label className='flex items-center justify-between'>
-                <span>强制 Path-Style 寻址（MinIO 私有化必开）</span>
+                <span>启用路径寻址兼容模式（私有化兼容存储开启）</span>
                 <Switch
                   checked={forcePathStyle}
                   onCheckedChange={setForcePathStyle}
@@ -308,105 +309,75 @@ export function GlobalStorageConfig() {
               </label>
               <label className='flex items-center justify-between'>
                 <span className='font-medium text-foreground'>
-                  启用全局托管存储池
+                  启用全局托管对象存储服务
                 </span>
                 <Switch checked={enabled} onCheckedChange={setEnabled} />
               </label>
             </div>
 
-            {canManage && (
-              <div className='flex flex-wrap items-center justify-between gap-2 pt-1'>
-                {config ? (
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button variant='destructive' size='sm'>
-                        <Trash2 className='size-3.5' />
-                        清除存储凭据
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>
-                          确认清除平台全局对象存储配置？
-                        </AlertDialogTitle>
-                        <AlertDialogDescription>
-                          清除后，未配置私有 OSS 的终端客户将无法上传新配图素材（触发 PLATFORM_STORAGE_UNAVAILABLE 门禁）。
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>取消</AlertDialogCancel>
-                        <AlertDialogAction
-                          onClick={async () => {
-                            await storageAdminService.clear()
-                            setProbeInfo(null)
-                            appMessage.success('已清除全局对象存储配置')
-                            await loadConfig()
-                          }}
-                        >
-                          确认清除
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                ) : (
-                  <span />
-                )}
-
-                <Button
-                  size='sm'
-                  loading={saving}
-                  onClick={() => void handleSave()}
-                >
-                  <Save className='size-3.5' />
-                  保存加密配置
-                </Button>
+            {probeInfo && (
+              <div className='flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--success-border)] bg-[var(--success-bg)] px-4 py-3 text-xs'>
+                <div className='flex items-center gap-2 font-medium text-[var(--success-fg)]'>
+                  <CheckCircle2 className='size-4' />
+                  <span>存储空间读写与临时对象清理自检通过</span>
+                </div>
+                <span className='font-mono text-[var(--foreground-secondary)] tabular-nums'>
+                  {probeInfo.bucket} · 往返延迟 {probeInfo.latencyMs}ms · 检测于{' '}
+                  {probeInfo.checkedAt}
+                </span>
               </div>
             )}
-          </div>
 
-          {/* 右卡：POST /api/system/platform-storage/test 连通性读写探针 */}
-          <div className='flex flex-col justify-between rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-card)]'>
-            <div className='space-y-3'>
-              <div className='text-[15px] font-medium text-[var(--foreground-strong)]'>
-                服务端连通性与临时对象读写探针
+            <Alert variant='info' className='py-2.5'>
+              <StatusIcon tone='primary' size={16} />
+              <div className='min-w-0 flex-1'>
+                <AlertTitle className='flex items-center gap-1.5 text-xs'>
+                  <ShieldCheck className='size-3.5 text-primary' />
+                  <span>密钥单向高强度加密保护</span>
+                </AlertTitle>
+                <AlertDescription className='flex flex-wrap items-center justify-between gap-2 text-xs'>
+                  <span>
+                    存储密钥经服务端对称加密持久化保存且不回传明文；日常调整域名或地域时将密钥框留空即可。
+                  </span>
+                  {canManage && config && (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <button
+                          type='button'
+                          className='inline-flex items-center gap-1 text-xs text-[var(--danger-fg)] hover:underline'
+                        >
+                          <Trash2 className='size-3' />
+                          清空当前存储凭据
+                        </button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>
+                            确认清空平台全局对象存储凭据？
+                          </AlertDialogTitle>
+                          <AlertDialogDescription>
+                            清空后，未配置自有存储的企业客户将暂时无法上传新的文章配图与附件。
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>取消</AlertDialogCancel>
+                          <AlertDialogAction
+                            onClick={async () => {
+                              await storageAdminService.clear()
+                              setProbeInfo(null)
+                              appMessage.success('已清空全局对象存储配置')
+                              await loadConfig()
+                            }}
+                          >
+                            确认清空
+                          </AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  )}
+                </AlertDescription>
               </div>
-              <p className='text-xs leading-5 text-[var(--foreground-secondary)]'>
-                调用 <code className='font-mono'>POST /api/system/platform-storage/test</code> 由后端使用已落库的加密凭据向目标 Bucket 写入并立即清理极小探测对象，验证签名权限、TLS 握手与 SSRF 安全白名单。
-              </p>
-
-              {probeInfo ? (
-                <div className='space-y-2 rounded-[10px] border border-[var(--success-border)] bg-[var(--success-bg)] p-4 text-xs'>
-                  <div className='flex items-center gap-1.5 font-medium text-[var(--success-fg)]'>
-                    <CheckCircle2 className='size-4' />
-                    <span>存储桶 PUT / HEAD / DELETE 闭环探测通过</span>
-                  </div>
-                  <div className='space-y-1 font-mono text-[var(--foreground-secondary)] tabular-nums'>
-                    <div>Endpoint: {probeInfo.endpoint}</div>
-                    <div>Bucket: {probeInfo.bucket}</div>
-                    <div>
-                      往返延迟: {probeInfo.latencyMs} ms · 检测于{' '}
-                      {probeInfo.checkedAt}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className='rounded-[10px] border border-dashed border-[var(--surface-border)] bg-[var(--surface-muted)] p-6 text-center text-xs text-[var(--foreground-tertiary)]'>
-                  保存凭据后点击下方按钮发起实时读写验证
-                </div>
-              )}
-            </div>
-
-            <Button
-              variant='outline'
-              size='sm'
-              loading={probing}
-              disabled={!config}
-              onClick={() => void handleProbe()}
-              className='mt-4 w-full'
-            >
-              <Zap className='size-3.5 text-primary' />
-              发起线上存储桶读写探测
-            </Button>
+            </Alert>
           </div>
         </div>
       </Main>

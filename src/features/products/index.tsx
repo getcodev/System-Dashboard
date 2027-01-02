@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { type ColumnDef, useTable } from '@tanstack/react-table'
 import {
+  Ban,
   CheckSquare,
+  CopyPlus,
   Edit3,
   Lock,
+  MoreHorizontal,
   Plus,
-  Search as SearchIcon,
+  RotateCcw,
   ShieldAlert,
   Trash2,
-  X,
 } from 'lucide-react'
 import {
   type AdminPluginItem,
@@ -21,6 +24,7 @@ import {
   type SavePlanDto,
 } from '@/contracts/admin-dto'
 import { appMessage } from '@/lib/feedback'
+import { extractAvatarChar } from '@/lib/formatters'
 import { MEDIA_PLATFORM_VISUALS } from '@/lib/platform-icons'
 import {
   notifyAdminError,
@@ -29,6 +33,14 @@ import {
   useHasAdminPerm,
 } from '@/services/admin'
 import { NumberStepper } from '@/components/biz'
+import {
+  DataTableColumnHeader,
+  DataTableFacetedFilter,
+  type DataTableFeatures,
+  dataTableFeatures,
+  DataTableFilterCard,
+  DataTablePanel,
+} from '@/components/data-table'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -43,9 +55,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from '@/components/ui/hover-card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Popconfirm } from '@/components/ui/popconfirm'
 import {
   Select,
   SelectContent,
@@ -63,14 +86,6 @@ import {
 } from '@/components/ui/sheet'
 import { StatusIcon } from '@/components/ui/status-icon'
 import { Switch } from '@/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -79,6 +94,30 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 
+function formatPlanCycleLabel(pl: ProductPlanItem): string {
+  if (pl.durationUnit === 'day') return `${pl.durationValue} 天`
+  if (pl.durationValue === 12) return '年'
+  if (pl.durationValue === 3) return '季'
+  if (pl.durationValue === 1) return '月'
+  return `${pl.durationValue} 个月`
+}
+
+function resolveCycleCode(pl: ProductPlanItem): string {
+  if (pl.durationUnit === 'day') return 'trial_day'
+  if (pl.durationValue >= 12) return 'year'
+  if (pl.durationValue === 3) return 'quarter'
+  return 'month'
+}
+
+function resolveGateTags(pl: ProductPlanItem): string[] {
+  const out: string[] = []
+  if (pl.allowWebPublish) out.push('web')
+  if (pl.allowDesktopPublish) out.push('desktop')
+  if (pl.allowCustomModel) out.push('custom_model')
+  if (pl.allowCustomStorage) out.push('custom_storage')
+  return out
+}
+
 export function ProductsAndPlansHub() {
   const navigate = useNavigate()
   const search = useSearch({ from: '/_authenticated/products/' })
@@ -86,11 +125,8 @@ export function ProductsAndPlansHub() {
   const canUpdate = useHasAdminPerm('system:product:update')
   const canDelete = useHasAdminPerm('system:product:delete')
 
-  // 修正 3 硬约束：默认激活 ?tab=plans（会员套餐编排），Tab 2 为 products（产品线目录）
   const activeTab = search.tab || 'plans'
-  const productFilter = search.productId ? String(search.productId) : 'all'
 
-  const [keyword, setKeyword] = useState('')
   const [products, setProducts] = useState<ProductItem[]>([])
   const [plans, setPlans] = useState<ProductPlanItem[]>([])
   const [plugins, setPlugins] = useState<AdminPluginItem[]>([])
@@ -141,13 +177,8 @@ export function ProductsAndPlansHub() {
   const loadAll = useCallback(async () => {
     try {
       const [prodRes, planRes, plgRes] = await Promise.all([
-        productsAdminService.listProducts({
-          keyword: activeTab === 'products' ? keyword : undefined,
-        }),
-        productsAdminService.listPlans({
-          productId: search.productId,
-          keyword: activeTab === 'plans' ? keyword : undefined,
-        }),
+        productsAdminService.listProducts(),
+        productsAdminService.listPlans(),
         pluginsAdminService.list(),
       ])
       setProducts(prodRes)
@@ -156,65 +187,139 @@ export function ProductsAndPlansHub() {
     } catch (err) {
       notifyAdminError(err, '加载产品与套餐数据失败')
     }
-  }, [activeTab, keyword, search.productId])
+  }, [])
 
   useEffect(() => {
     void loadAll()
   }, [loadAll])
 
-  const openCreatePlan = () => {
-    setEditingPlan(null)
-    setPlanDrawerTab('quota')
-    setPlProductId(search.productId || products[0]?.id || 1)
-    setPlCode('')
-    setPlName('')
-    setPlPriceYuan(399)
-    setPlDurationUnit('month')
-    setPlDurationValue(1)
-    setPlWebsiteLimit(5)
-    setPlDailyUnlimited(false)
-    setPlDailyQuota(40)
-    setPlCredits(5000)
-    setPlStorageMb(5120)
-    setPlAllowWeb(true)
-    setPlAllowDesk(true)
-    setPlAllowModel(false)
-    setPlAllowStorage(false)
-    setPlMenuKeys([...ALL_CLIENT_MENU_KEYS])
-    setPlPluginCodes([])
-    setPlPlatformLimits(buildDefaultPlatformLimits())
-    setPlDesc('')
-    setPlSort(50)
-    setPlEnabled(true)
-    setPlanSheetOpen(true)
-  }
+  const openCreatePlan = useCallback(
+    (seedFrom?: ProductPlanItem) => {
+      setEditingPlan(null)
+      setPlanDrawerTab('quota')
+      if (seedFrom) {
+        setPlProductId(seedFrom.productId || products[0]?.id || 1)
+        setPlCode(`${seedFrom.code}_copy`)
+        setPlName(`${seedFrom.name}（副本）`)
+        setPlPriceYuan(Math.round(seedFrom.priceInCents / 100))
+        setPlDurationUnit(seedFrom.durationUnit)
+        setPlDurationValue(seedFrom.durationValue)
+        setPlWebsiteLimit(seedFrom.includedWebsiteLimit)
+        setPlDailyUnlimited(seedFrom.dailyPublishQuota === null)
+        setPlDailyQuota(seedFrom.dailyPublishQuota ?? 40)
+        setPlCredits(seedFrom.includedCredits)
+        setPlStorageMb(seedFrom.storageQuotaMb)
+        setPlAllowWeb(seedFrom.allowWebPublish)
+        setPlAllowDesk(seedFrom.allowDesktopPublish)
+        setPlAllowModel(seedFrom.allowCustomModel)
+        setPlAllowStorage(seedFrom.allowCustomStorage)
+        setPlMenuKeys([...seedFrom.clientMenuKeys])
+        setPlPluginCodes([...seedFrom.includedPluginCodes])
+        setPlPlatformLimits({ ...seedFrom.defaultMediaPlatformLimits })
+        setPlDesc(seedFrom.description)
+        setPlSort(seedFrom.sort + 5)
+        setPlEnabled(true)
+      } else {
+        setPlProductId(search.productId || products[0]?.id || 1)
+        setPlCode('')
+        setPlName('')
+        setPlPriceYuan(399)
+        setPlDurationUnit('month')
+        setPlDurationValue(1)
+        setPlWebsiteLimit(5)
+        setPlDailyUnlimited(false)
+        setPlDailyQuota(40)
+        setPlCredits(5000)
+        setPlStorageMb(5120)
+        setPlAllowWeb(true)
+        setPlAllowDesk(true)
+        setPlAllowModel(false)
+        setPlAllowStorage(false)
+        setPlMenuKeys([...ALL_CLIENT_MENU_KEYS])
+        setPlPluginCodes([])
+        setPlPlatformLimits(buildDefaultPlatformLimits())
+        setPlDesc('')
+        setPlSort(50)
+        setPlEnabled(true)
+      }
+      setPlanSheetOpen(true)
+    },
+    [products, search.productId]
+  )
 
-  const openEditPlan = (plan: ProductPlanItem) => {
-    setEditingPlan(plan)
-    setPlanDrawerTab('quota')
-    setPlProductId(plan.productId || products[0]?.id || 1)
-    setPlCode(plan.code)
-    setPlName(plan.name)
-    setPlPriceYuan(Math.round(plan.priceInCents / 100))
-    setPlDurationUnit(plan.durationUnit)
-    setPlDurationValue(plan.durationValue)
-    setPlWebsiteLimit(plan.includedWebsiteLimit)
-    setPlDailyUnlimited(plan.dailyPublishQuota === null)
-    setPlDailyQuota(plan.dailyPublishQuota ?? 40)
-    setPlCredits(plan.includedCredits)
-    setPlStorageMb(plan.storageQuotaMb)
-    setPlAllowWeb(plan.allowWebPublish)
-    setPlAllowDesk(plan.allowDesktopPublish)
-    setPlAllowModel(plan.allowCustomModel)
-    setPlAllowStorage(plan.allowCustomStorage)
-    setPlMenuKeys([...plan.clientMenuKeys])
-    setPlPluginCodes([...plan.includedPluginCodes])
-    setPlPlatformLimits({ ...plan.defaultMediaPlatformLimits })
-    setPlDesc(plan.description)
-    setPlSort(plan.sort)
-    setPlEnabled(plan.enabled)
-    setPlanSheetOpen(true)
-  }
+  const openEditPlan = useCallback(
+    (plan: ProductPlanItem, tab = 'quota') => {
+      setEditingPlan(plan)
+      setPlanDrawerTab(tab)
+      setPlProductId(plan.productId || products[0]?.id || 1)
+      setPlCode(plan.code)
+      setPlName(plan.name)
+      setPlPriceYuan(Math.round(plan.priceInCents / 100))
+      setPlDurationUnit(plan.durationUnit)
+      setPlDurationValue(plan.durationValue)
+      setPlWebsiteLimit(plan.includedWebsiteLimit)
+      setPlDailyUnlimited(plan.dailyPublishQuota === null)
+      setPlDailyQuota(plan.dailyPublishQuota ?? 40)
+      setPlCredits(plan.includedCredits)
+      setPlStorageMb(plan.storageQuotaMb)
+      setPlAllowWeb(plan.allowWebPublish)
+      setPlAllowDesk(plan.allowDesktopPublish)
+      setPlAllowModel(plan.allowCustomModel)
+      setPlAllowStorage(plan.allowCustomStorage)
+      setPlMenuKeys([...plan.clientMenuKeys])
+      setPlPluginCodes([...plan.includedPluginCodes])
+      setPlPlatformLimits({ ...plan.defaultMediaPlatformLimits })
+      setPlDesc(plan.description)
+      setPlSort(plan.sort)
+      setPlEnabled(plan.enabled)
+      setPlanSheetOpen(true)
+    },
+    [products]
+  )
+
+  const buildDtoFromPlan = (
+    plan: ProductPlanItem,
+    nextEnabled: boolean
+  ): SavePlanDto => ({
+    productId: plan.productId || 1,
+    code: plan.code,
+    name: plan.name,
+    priceInCents: plan.priceInCents,
+    durationUnit: plan.durationUnit,
+    durationValue: plan.durationValue,
+    includedWebsiteLimit: plan.includedWebsiteLimit,
+    dailyPublishQuota: plan.dailyPublishQuota,
+    allowWebPublish: plan.allowWebPublish,
+    allowDesktopPublish: plan.allowDesktopPublish,
+    allowCustomModel: plan.allowCustomModel,
+    allowCustomStorage: plan.allowCustomStorage,
+    includedCredits: plan.includedCredits,
+    storageQuotaMb: plan.storageQuotaMb,
+    clientMenuKeys: plan.clientMenuKeys,
+    includedPluginCodes: plan.includedPluginCodes,
+    defaultMediaPlatformLimits: plan.defaultMediaPlatformLimits,
+    description: plan.description,
+    sort: plan.sort,
+    enabled: nextEnabled ? 1 : 0,
+  })
+
+  const handleTogglePlan = useCallback(
+    async (plan: ProductPlanItem) => {
+      try {
+        await productsAdminService.updatePlan(
+          plan.id,
+          buildDtoFromPlan(plan, !plan.enabled)
+        )
+        appMessage.success(
+          `套餐「${plan.name}」已${plan.enabled ? '下架停售' : '重新上架'}`
+        )
+        await loadAll()
+      } catch (err) {
+        notifyAdminError(err, '切换套餐上下架状态失败')
+      }
+    },
+    [loadAll]
+  )
 
   const handleSavePlan = async () => {
     if (!plCode.trim() || !plName.trim()) {
@@ -248,7 +353,7 @@ export function ProductsAndPlansHub() {
     try {
       if (editingPlan) {
         await productsAdminService.updatePlan(editingPlan.id, dto)
-        appMessage.success(`会员套餐「${plName}」已更新并实时同步关联客户基线`)
+        appMessage.success(`会员套餐「${plName}」配置已更新并同步生效`)
       } else {
         await productsAdminService.createPlan(dto)
         appMessage.success(`新会员套餐「${plName}」已创建`)
@@ -262,7 +367,7 @@ export function ProductsAndPlansHub() {
     }
   }
 
-  const openProdModal = (prod?: ProductItem) => {
+  const openProdModal = useCallback((prod?: ProductItem) => {
     if (prod) {
       setEditingProd(prod)
       setPrCode(prod.code)
@@ -281,7 +386,7 @@ export function ProductsAndPlansHub() {
       setPrEnabled(true)
     }
     setProdDialogOpen(true)
-  }
+  }, [])
 
   const handleSaveProd = async () => {
     setSaving(true)
@@ -316,6 +421,533 @@ export function ProductsAndPlansHub() {
     }
   }
 
+  /* ==================== Tab 1: 会员套餐配置 7 列单行化 ==================== */
+  const planColumns = useMemo<ColumnDef<DataTableFeatures, ProductPlanItem>[]>(
+    () => [
+      {
+        id: 'planEntity',
+        accessorFn: (r) => `${r.name} ${r.code} ${r.productName || ''}`,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='套餐名称 / 编码' />
+        ),
+        cell: ({ row }) => {
+          const pl = row.original
+          return (
+            <div className='flex max-w-[270px] min-w-[210px] items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {extractAvatarChar(pl.name, '套')}
+              </span>
+              <div className='flex min-w-0 flex-col gap-0.5'>
+                <div className='flex items-center gap-1.5'>
+                  <button
+                    type='button'
+                    onClick={() => openEditPlan(pl)}
+                    className='truncate text-start text-[14px] leading-5 font-medium text-foreground underline-offset-3 hover:text-primary hover:underline'
+                  >
+                    {pl.name}
+                  </button>
+                  {pl.isDefaultTrial && (
+                    <span className='shrink-0 rounded-[4px] bg-[var(--warning-bg)] px-1.5 py-0.5 text-[11px] leading-none text-[var(--warning-fg)]'>
+                      默认试用
+                    </span>
+                  )}
+                </div>
+                <div className='truncate font-mono text-xs text-[var(--foreground-muted)]'>
+                  {pl.code} · {pl.productName || '未分组'}
+                </div>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        accessorKey: 'priceInCents',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='销售定价' align='right' />
+        ),
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const pl = row.original
+          if (pl.priceInCents === 0) {
+            return (
+              <span className='text-[13px] whitespace-nowrap text-[var(--foreground-secondary)]'>
+                免费试用 ({pl.durationValue}天)
+              </span>
+            )
+          }
+          return (
+            <span className='font-mono text-[13px] font-medium whitespace-nowrap text-foreground tabular-nums'>
+              ¥{(pl.priceInCents / 100).toLocaleString()} /{' '}
+              {formatPlanCycleLabel(pl)}
+            </span>
+          )
+        },
+      },
+      {
+        id: 'coreQuotas',
+        accessorFn: (r) => r.includedCredits,
+        header: () => <span className='ps-5'>核心配额</span>,
+        meta: { className: 'ps-5!' },
+        cell: ({ row }) => {
+          const pl = row.original
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <span className='cursor-default border-b border-dashed border-[var(--foreground-muted)]/40 font-mono text-[13px] whitespace-nowrap text-[var(--foreground-secondary)] tabular-nums'>
+                  {pl.includedCredits.toLocaleString()} 点 ·{' '}
+                  {pl.includedWebsiteLimit} 站
+                </span>
+              </HoverCardTrigger>
+              <HoverCardContent align='start' className='w-64 p-3 text-xs'>
+                <div className='mb-1.5 border-b border-[var(--row-border)] pb-1.5 font-medium text-[var(--foreground-strong)]'>
+                  配额与能力门禁摘要
+                </div>
+                <div className='space-y-1.5'>
+                  <div className='flex justify-between'>
+                    <span className='text-[var(--foreground-tertiary)]'>
+                      对象存储空间
+                    </span>
+                    <span className='font-mono tabular-nums'>
+                      {(pl.storageQuotaMb / 1024).toFixed(1)} GB
+                    </span>
+                  </div>
+                  <div className='flex justify-between'>
+                    <span className='text-[var(--foreground-tertiary)]'>
+                      单日发文上限
+                    </span>
+                    <span className='font-mono tabular-nums'>
+                      {pl.dailyPublishQuota === null
+                        ? '不限篇数'
+                        : `${pl.dailyPublishQuota} 篇/日`}
+                    </span>
+                  </div>
+                  <div className='flex flex-wrap gap-1 pt-1'>
+                    {pl.allowWebPublish && (
+                      <Badge variant='primary'>网页直推</Badge>
+                    )}
+                    {pl.allowDesktopPublish && (
+                      <Badge variant='info'>桌面执行器</Badge>
+                    )}
+                    {pl.allowCustomModel && (
+                      <Badge variant='success'>自有模型</Badge>
+                    )}
+                    {pl.allowCustomStorage && (
+                      <Badge variant='neutral'>私有存储</Badge>
+                    )}
+                  </div>
+                </div>
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+      },
+      {
+        id: 'menuCount',
+        accessorFn: (r) => r.clientMenuCount,
+        header: () => <span>授权菜单</span>,
+        cell: ({ row }) => {
+          const pl = row.original
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <button
+                  type='button'
+                  onClick={() => openEditPlan(pl, 'menus')}
+                  className='border-b border-dashed border-[var(--foreground-muted)]/45 text-[13px] whitespace-nowrap text-[var(--foreground-secondary)] hover:border-primary hover:text-primary'
+                >
+                  <span className='font-mono tabular-nums'>
+                    {pl.clientMenuCount}
+                  </span>{' '}
+                  项权限
+                </button>
+              </HoverCardTrigger>
+              <HoverCardContent className='w-60 p-3 text-xs'>
+                <div className='font-medium text-[var(--foreground-strong)]'>
+                  客户端菜单授权 ({pl.clientMenuCount}/{pl.clientMenuTotal})
+                </div>
+                <div className='mt-1.5 text-[var(--foreground-tertiary)]'>
+                  随套餐免解锁内置插件：{pl.includedPluginCodes.length} 款
+                </div>
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+      },
+      {
+        accessorKey: 'clientCount',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='在用客户' align='right' />
+        ),
+        meta: { className: 'text-end' },
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap tabular-nums'>
+            {row.original.clientCount} 家
+          </span>
+        ),
+      },
+      {
+        id: 'statusFilter',
+        accessorFn: (r) => (r.enabled ? 'enabled' : 'disabled'),
+        header: () => <span className='ps-5'>状态</span>,
+        meta: { className: 'ps-5!' },
+        cell: ({ row }) => (
+          <span className='whitespace-nowrap'>
+            <StatusBadge
+              tone={row.original.enabled ? 'success' : 'neutral'}
+              label={row.original.enabled ? '在售中' : '已下架'}
+            />
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      /* L2 默认隐藏辅助筛选列 */
+      {
+        id: 'productLine',
+        accessorFn: (r) => String(r.productId || ''),
+        header: () => <span>所属产品线</span>,
+        cell: ({ row }) => (
+          <span className='text-xs whitespace-nowrap'>
+            {row.original.productName || '—'}
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'billingCycle',
+        accessorFn: (r) => resolveCycleCode(r),
+        header: () => <span>计费周期</span>,
+        cell: ({ row }) => (
+          <span className='text-xs whitespace-nowrap'>
+            {formatPlanCycleLabel(row.original)}
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'gateFeatures',
+        accessorFn: (r) => resolveGateTags(r).join(','),
+        header: () => <span>门禁特性</span>,
+        cell: ({ row }) => (
+          <span className='text-xs whitespace-nowrap'>
+            {resolveGateTags(row.original).length} 项特性
+          </span>
+        ),
+        filterFn: (row, _id, value) => {
+          if (!Array.isArray(value) || value.length === 0) return true
+          const tags = resolveGateTags(row.original)
+          return value.some((v) => tags.includes(String(v)))
+        },
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const pl = row.original
+          const deleteBlocked = pl.isDefaultTrial || pl.clientCount > 0
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={() => openEditPlan(pl)}
+              >
+                编辑
+              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant='ghost'
+                    size='icon-xs'
+                    aria-label='更多套餐操作'
+                  >
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-44'>
+                  <DropdownMenuItem onClick={() => openEditPlan(pl)}>
+                    <Edit3 className='size-3.5' />
+                    编排完整套餐权益
+                  </DropdownMenuItem>
+                  {canUpdate && (
+                    <DropdownMenuItem onClick={() => openCreatePlan(pl)}>
+                      <CopyPlus className='size-3.5' />
+                      复制新建套餐
+                    </DropdownMenuItem>
+                  )}
+                  {canUpdate && !pl.isDefaultTrial && (
+                    <DropdownMenuItem onClick={() => void handleTogglePlan(pl)}>
+                      {pl.enabled ? (
+                        <>
+                          <Ban className='size-3.5' />
+                          下架停售套餐
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw className='size-3.5' />
+                          重新上架销售
+                        </>
+                      )}
+                    </DropdownMenuItem>
+                  )}
+                  {canDelete && (
+                    <>
+                      <DropdownMenuSeparator />
+                      {deleteBlocked ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span tabIndex={0} className='block'>
+                              <DropdownMenuItem variant='destructive' disabled>
+                                <Trash2 className='size-3.5' />
+                                删除套餐
+                              </DropdownMenuItem>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side='left' className='max-w-[230px]'>
+                            {pl.isDefaultTrial
+                              ? '系统默认体验套餐用于新客开户兜底，不可下架或删除。'
+                              : `当前仍有 ${pl.clientCount} 家在用客户关联此套餐，无法删除。`}
+                          </TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <DropdownMenuItem
+                          variant='destructive'
+                          onClick={async () => {
+                            await productsAdminService.deletePlan(pl.id)
+                            appMessage.success(`已删除套餐「${pl.name}」`)
+                            await loadAll()
+                          }}
+                        >
+                          <Trash2 className='size-3.5' />
+                          删除套餐
+                        </DropdownMenuItem>
+                      )}
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [canDelete, canUpdate, handleTogglePlan, loadAll, openCreatePlan, openEditPlan]
+  )
+
+  const planTable = useTable({
+    features: dataTableFeatures,
+    data: plans,
+    columns: planColumns,
+    initialState: {
+      pagination: { pageIndex: 0, pageSize: 10 },
+      columnVisibility: {
+        productLine: false,
+        billingCycle: false,
+        gateFeatures: false,
+      },
+    },
+  })
+
+  useEffect(() => {
+    const col = planTable.getColumn('productLine')
+    if (!col) return
+    col.setFilterValue(search.productId ? [String(search.productId)] : undefined)
+  }, [planTable, search.productId])
+
+  /* ==================== Tab 2: 商业产品线 7 列单行化 ==================== */
+  const prodColumns = useMemo<ColumnDef<DataTableFeatures, ProductItem>[]>(
+    () => [
+      {
+        id: 'prodEntity',
+        accessorFn: (r) => `${r.name} ${r.code} ${r.groupName}`,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='产品线名称 / 编码' />
+        ),
+        cell: ({ row }) => {
+          const prod = row.original
+          return (
+            <div className='flex max-w-[270px] min-w-[210px] items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {extractAvatarChar(prod.name, '产')}
+              </span>
+              <div className='flex min-w-0 flex-col gap-0.5'>
+                <button
+                  type='button'
+                  onClick={() => openProdModal(prod)}
+                  className='truncate text-start text-[14px] leading-5 font-medium text-foreground underline-offset-3 hover:text-primary hover:underline'
+                >
+                  {prod.name}
+                </button>
+                <div className='truncate font-mono text-xs text-[var(--foreground-muted)]'>
+                  {prod.code} · 排序 {prod.sort}
+                </div>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        accessorKey: 'groupName',
+        header: () => <span>业务分组</span>,
+        cell: ({ row }) => (
+          <Badge variant='neutral' className='whitespace-nowrap'>
+            {row.original.groupName}
+          </Badge>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        accessorKey: 'description',
+        header: () => <span>产品定位说明</span>,
+        cell: ({ row }) => (
+          <span className='block max-w-[250px] truncate text-xs text-[var(--foreground-secondary)]'>
+            {row.original.description || '—'}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'planCount',
+        header: () => <div className='text-end'>下属套餐</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const prod = row.original
+          return (
+            <button
+              type='button'
+              onClick={() =>
+                void navigate({
+                  to: '/products',
+                  search: { tab: 'plans', productId: prod.id },
+                })
+              }
+              className='border-b border-dashed border-primary/45 font-mono text-[13px] whitespace-nowrap text-primary tabular-nums hover:border-primary'
+            >
+              {prod.planCount} 个套餐
+            </button>
+          )
+        },
+      },
+      {
+        accessorKey: 'clientCount',
+        header: () => <div className='text-end'>在用客户</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap tabular-nums'>
+            {row.original.clientCount} 家
+          </span>
+        ),
+      },
+      {
+        id: 'prodStatus',
+        accessorFn: (r) => (r.enabled ? 'enabled' : 'disabled'),
+        header: () => <span className='ps-5'>状态</span>,
+        meta: { className: 'ps-5!' },
+        cell: ({ row }) => (
+          <span className='whitespace-nowrap'>
+            <StatusBadge
+              tone={row.original.enabled ? 'success' : 'neutral'}
+              label={row.original.enabled ? '启用中' : '已归档'}
+            />
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const prod = row.original
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={() => openProdModal(prod)}
+              >
+                编辑
+              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant='ghost'
+                    size='icon-xs'
+                    aria-label='更多产品线操作'
+                  >
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-44'>
+                  <DropdownMenuItem
+                    onClick={() =>
+                      void navigate({
+                        to: '/products',
+                        search: { tab: 'plans', productId: prod.id },
+                      })
+                    }
+                  >
+                    查看下属套餐 ({prod.planCount})
+                  </DropdownMenuItem>
+                  {canDelete && (
+                    <>
+                      <DropdownMenuSeparator />
+                      {prod.planCount > 0 ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span tabIndex={0} className='block'>
+                              <DropdownMenuItem variant='destructive' disabled>
+                                <Trash2 className='size-3.5' />
+                                删除产品线
+                              </DropdownMenuItem>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side='left'>
+                            该产品线下挂载 {prod.planCount} 个套餐，请先清理下属套餐。
+                          </TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <DropdownMenuItem
+                          variant='destructive'
+                          onClick={async () => {
+                            await productsAdminService.deleteProduct(prod.id)
+                            appMessage.success(`已删除产品线「${prod.name}」`)
+                            await loadAll()
+                          }}
+                        >
+                          <Trash2 className='size-3.5' />
+                          删除产品线
+                        </DropdownMenuItem>
+                      )}
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [canDelete, loadAll, navigate, openProdModal]
+  )
+
+  const prodTable = useTable({
+    features: dataTableFeatures,
+    data: products,
+    columns: prodColumns,
+    initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
+  })
+
   return (
     <>
       <TopBar
@@ -325,361 +957,177 @@ export function ProductsAndPlansHub() {
       />
 
       <Main>
-        {/* 修正 4 硬约束：列表型多 Tab 页将 TabsList 内聚融合于首张检索白卡顶栏 */}
-        <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-          <div className='border-b border-[var(--row-border)] px-4 pt-1'>
-            <Tabs
-              value={activeTab}
-              onValueChange={(v) => {
-                setKeyword('')
-                void navigate({
-                  to: '/products',
-                  search: {
-                    tab: v as 'plans' | 'products',
-                    productId:
-                      v === 'plans' ? search.productId : undefined,
-                  },
-                  replace: true,
-                })
-              }}
-            >
-              <TabsList variant='underline' className='border-b-0'>
-                <TabsTrigger value='plans'>
-                  会员套餐编排（16 页菜单树 & 14 平台配额）
-                </TabsTrigger>
-                <TabsTrigger value='products'>
-                  商业化产品线目录
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) =>
+            void navigate({
+              to: '/products',
+              search: {
+                tab: v as 'plans' | 'products',
+                productId: v === 'plans' ? search.productId : undefined,
+              },
+              replace: true,
+            })
+          }
+          className='gap-3.5'
+        >
+          <div className='border-b border-[var(--row-border)] pb-0.5'>
+            <TabsList variant='underline' className='w-auto border-b-0'>
+              <TabsTrigger value='plans'>会员套餐配置</TabsTrigger>
+              <TabsTrigger value='products'>商业产品线</TabsTrigger>
+            </TabsList>
           </div>
 
-          <div className='flex flex-wrap items-center justify-between gap-2.5 px-4 py-3'>
-            <div className='flex flex-wrap items-center gap-2'>
-              <div className='relative flex w-[250px] items-center'>
-                <SearchIcon className='pointer-events-none absolute start-2.5 size-3.5 text-[var(--foreground-muted)]' />
-                <Input
-                  size='sm'
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  placeholder={
-                    activeTab === 'plans'
-                      ? '搜索套餐名称、编码、描述...'
-                      : '搜索产品线名称、编码、分组...'
-                  }
-                  className='ps-8 pe-7'
-                />
-                {keyword && (
-                  <button
-                    type='button'
-                    onClick={() => setKeyword('')}
-                    aria-label='清空'
-                    className='absolute end-1.5 grid size-5 place-items-center text-[var(--foreground-muted)] hover:text-foreground'
-                  >
-                    <X className='size-3' />
-                  </button>
-                )}
-              </div>
+          {/* Tab 1: 会员套餐配置 */}
+          <TabsContent value='plans' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={planTable}
+              searchKey='planEntity'
+              searchPlaceholder='搜索套餐名称、编码或产品线...'
+              hasExtraFilter={Boolean(search.productId)}
+              onResetExtra={() =>
+                void navigate({
+                  to: '/products',
+                  search: { tab: 'plans' },
+                  replace: true,
+                })
+              }
+              extraLeft={
+                <>
+                  <DataTableFacetedFilter
+                    column={planTable.getColumn('productLine')}
+                    title='所属产品线'
+                    options={products.map((p) => ({
+                      label: p.name,
+                      value: String(p.id),
+                    }))}
+                  />
+                  <DataTableFacetedFilter
+                    column={planTable.getColumn('billingCycle')}
+                    title='计费周期'
+                    options={[
+                      { label: '体验天卡', value: 'trial_day' },
+                      { label: '月度订阅', value: 'month' },
+                      { label: '季度订阅', value: 'quarter' },
+                      { label: '年度订阅', value: 'year' },
+                    ]}
+                  />
+                  <DataTableFacetedFilter
+                    column={planTable.getColumn('gateFeatures')}
+                    title='门禁特性'
+                    options={[
+                      { label: '网页端直推', value: 'web' },
+                      { label: '桌面执行器', value: 'desktop' },
+                      { label: '自有模型密钥', value: 'custom_model' },
+                      { label: '私有对象存储', value: 'custom_storage' },
+                    ]}
+                  />
+                </>
+              }
+              statusTabs={{
+                columnId: 'statusFilter',
+                allValue: 'all',
+                options: [
+                  { value: 'all', label: '全部', count: plans.length },
+                  {
+                    value: 'enabled',
+                    label: '在售中',
+                    count: plans.filter((p) => p.enabled).length,
+                    dotColor: 'var(--success)',
+                  },
+                  {
+                    value: 'disabled',
+                    label: '已下架',
+                    count: plans.filter((p) => !p.enabled).length,
+                    dotColor: 'var(--g-400)',
+                  },
+                ],
+              }}
+            />
 
-              {activeTab === 'plans' && (
-                <Select
-                  value={productFilter}
-                  onValueChange={(v) =>
-                    void navigate({
-                      to: '/products',
-                      search: {
-                        tab: 'plans',
-                        productId: v === 'all' ? undefined : Number(v),
-                      },
-                      replace: true,
-                    })
-                  }
-                >
-                  <SelectTrigger size='sm' className='w-[196px]'>
-                    <SelectValue placeholder='按所属产品线筛选' />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='all'>全部所属产品线</SelectItem>
-                    {products.map((p) => (
-                      <SelectItem key={p.id} value={String(p.id)}>
-                        {p.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-
-            {canUpdate && (
-              <div>
-                {activeTab === 'plans' ? (
-                  <Button size='sm' onClick={openCreatePlan}>
+            <DataTablePanel
+              table={planTable}
+              entityLabel='套会员套餐'
+              onRefresh={() => void loadAll()}
+              columnLabels={{
+                priceInCents: '销售定价',
+                coreQuotas: '核心配额',
+                menuCount: '授权菜单',
+                clientCount: '在用客户',
+                statusFilter: '状态',
+                productLine: '所属产品线',
+                billingCycle: '计费周期',
+                gateFeatures: '门禁特性',
+              }}
+              actions={
+                canUpdate && (
+                  <Button size='sm' onClick={() => openCreatePlan()}>
                     <Plus className='size-3.5' />
                     新建会员套餐
                   </Button>
-                ) : (
+                )
+              }
+            />
+          </TabsContent>
+
+          {/* Tab 2: 商业产品线 */}
+          <TabsContent value='products' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={prodTable}
+              searchKey='prodEntity'
+              searchPlaceholder='搜索产品线名称、编码或业务分组...'
+              extraLeft={
+                <DataTableFacetedFilter
+                  column={prodTable.getColumn('groupName')}
+                  title='业务分组'
+                  options={Array.from(
+                    new Set(products.map((p) => p.groupName))
+                  ).map((g) => ({ label: g, value: g }))}
+                />
+              }
+              statusTabs={{
+                columnId: 'prodStatus',
+                allValue: 'all',
+                options: [
+                  { value: 'all', label: '全部', count: products.length },
+                  {
+                    value: 'enabled',
+                    label: '启用中',
+                    count: products.filter((p) => p.enabled).length,
+                    dotColor: 'var(--success)',
+                  },
+                  {
+                    value: 'disabled',
+                    label: '已归档',
+                    count: products.filter((p) => !p.enabled).length,
+                    dotColor: 'var(--g-400)',
+                  },
+                ],
+              }}
+            />
+
+            <DataTablePanel
+              table={prodTable}
+              entityLabel='条商业产品线'
+              onRefresh={() => void loadAll()}
+              columnLabels={{
+                groupName: '业务分组',
+                description: '产品定位说明',
+                planCount: '下属套餐',
+                clientCount: '在用客户',
+                prodStatus: '状态',
+              }}
+              actions={
+                canUpdate && (
                   <Button size='sm' onClick={() => openProdModal()}>
                     <Plus className='size-3.5' />
                     新建产品线
                   </Button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* 下卡：数据工作台 */}
-        <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-          {activeTab === 'plans' ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>套餐名称与编码</TableHead>
-                  <TableHead>所属产品线</TableHead>
-                  <TableHead className='text-end'>定价 / 周期</TableHead>
-                  <TableHead className='text-end'>赠送算力 / 存储</TableHead>
-                  <TableHead className='ps-6'>核心门禁与菜单数</TableHead>
-                  <TableHead className='text-end'>在用客户</TableHead>
-                  <TableHead className='ps-5'>状态</TableHead>
-                  <TableHead className='text-end'>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {plans.map((pl) => {
-                  const deleteBlocked =
-                    pl.isDefaultTrial || pl.clientCount > 0
-                  return (
-                    <TableRow key={pl.id}>
-                      <TableCell>
-                        <div className='flex items-center gap-1.5'>
-                          <span className='text-[13px] font-medium text-foreground'>
-                            {pl.name}
-                          </span>
-                          {pl.isDefaultTrial && (
-                            <Badge variant='warning'>默认兜底体验版</Badge>
-                          )}
-                        </div>
-                        <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                          {pl.code}
-                        </div>
-                      </TableCell>
-                      <TableCell className='text-xs text-[var(--foreground-secondary)]'>
-                        {pl.productName}
-                      </TableCell>
-                      <TableCell className='text-end font-mono tabular-nums'>
-                        <div className='font-medium text-foreground'>
-                          ¥{(pl.priceInCents / 100).toLocaleString()}
-                        </div>
-                        <div className='text-xs text-[var(--foreground-muted)]'>
-                          {pl.durationValue}{' '}
-                          {pl.durationUnit === 'month' ? '个月' : '天'}
-                        </div>
-                      </TableCell>
-                      <TableCell className='text-end font-mono text-xs tabular-nums'>
-                        <div className='font-medium text-primary'>
-                          +{pl.includedCredits.toLocaleString()} 点
-                        </div>
-                        <div className='text-[var(--foreground-tertiary)]'>
-                          {(pl.storageQuotaMb / 1024).toFixed(1)} GB · 站限{' '}
-                          {pl.includedWebsiteLimit}
-                        </div>
-                      </TableCell>
-                      <TableCell className='ps-6'>
-                        <div className='flex flex-wrap items-center gap-1'>
-                          <Badge variant='neutral'>
-                            菜单 {pl.clientMenuCount}/{pl.clientMenuTotal}
-                          </Badge>
-                          {pl.allowDesktopPublish && (
-                            <Badge variant='primary'>桌面端</Badge>
-                          )}
-                          {pl.allowCustomModel && (
-                            <Badge variant='info'>自有Key</Badge>
-                          )}
-                          {pl.includedPluginCodes.length > 0 && (
-                            <Badge variant='success'>
-                              含 {pl.includedPluginCodes.length} 插件
-                            </Badge>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className='text-end font-mono font-medium tabular-nums'>
-                        {pl.clientCount} 家
-                      </TableCell>
-                      <TableCell className='ps-5'>
-                        <StatusBadge
-                          tone={pl.enabled ? 'success' : 'neutral'}
-                          label={pl.enabled ? '上架中' : '已停用'}
-                        />
-                      </TableCell>
-                      <TableCell className='text-end'>
-                        <div className='flex items-center justify-end gap-1'>
-                          <Button
-                            variant='outline'
-                            size='xs'
-                            onClick={() => openEditPlan(pl)}
-                          >
-                            <Edit3 className='size-3.5' />
-                            编排权益
-                          </Button>
-                          {canDelete &&
-                            (deleteBlocked ? (
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <span tabIndex={0} className='inline-flex'>
-                                    <Button
-                                      variant='ghost'
-                                      size='icon-xs'
-                                      disabled
-                                      aria-label='不可删除'
-                                    >
-                                      <Trash2 className='size-3.5' />
-                                    </Button>
-                                  </span>
-                                </TooltipTrigger>
-                                <TooltipContent className='max-w-[240px]'>
-                                  {pl.isDefaultTrial
-                                    ? '默认体验套餐 (isDefaultTrial) 承载新客自动开户兜底，禁停禁删。'
-                                    : `当前仍有 ${pl.clientCount} 家在用客户绑定此套餐，禁止删除。`}
-                                </TooltipContent>
-                              </Tooltip>
-                            ) : (
-                              <Popconfirm
-                                variant='destructive'
-                                title={`删除套餐「${pl.name}」？`}
-                                onConfirm={async () => {
-                                  await productsAdminService.deletePlan(pl.id)
-                                  appMessage.success('已删除零关联会员套餐')
-                                  await loadAll()
-                                }}
-                              >
-                                <Button
-                                  variant='ghost'
-                                  size='icon-xs'
-                                  aria-label='删除套餐'
-                                  className='text-[var(--danger-fg)]'
-                                >
-                                  <Trash2 className='size-3.5' />
-                                </Button>
-                              </Popconfirm>
-                            ))}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>产品线名称与编码</TableHead>
-                  <TableHead>业务分组</TableHead>
-                  <TableHead>产品定位说明</TableHead>
-                  <TableHead className='text-end'>下属套餐数（点击跳转）</TableHead>
-                  <TableHead className='text-end'>覆盖客户数</TableHead>
-                  <TableHead className='ps-5'>状态</TableHead>
-                  <TableHead className='text-end'>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {products.map((prod) => (
-                  <TableRow key={prod.id}>
-                    <TableCell>
-                      <div className='text-[13px] font-medium text-foreground'>
-                        {prod.name}
-                      </div>
-                      <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                        {prod.code}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant='neutral'>{prod.groupName}</Badge>
-                    </TableCell>
-                    <TableCell className='max-w-[280px] truncate text-xs text-[var(--foreground-secondary)]'>
-                      {prod.description || '-'}
-                    </TableCell>
-                    <TableCell className='text-end font-mono tabular-nums'>
-                      {/* 修正 3 硬约束：点击套餐数跳回 ?tab=plans&productId={id} 自动回填筛选 */}
-                      <button
-                        type='button'
-                        onClick={() =>
-                          void navigate({
-                            to: '/products',
-                            search: { tab: 'plans', productId: prod.id },
-                          })
-                        }
-                        className='font-medium text-primary underline-offset-2 hover:underline'
-                      >
-                        {prod.planCount} 个套餐（启用 {prod.enabledPlanCount}）
-                      </button>
-                    </TableCell>
-                    <TableCell className='text-end font-mono tabular-nums'>
-                      {prod.clientCount} 家
-                    </TableCell>
-                    <TableCell className='ps-5'>
-                      <StatusBadge
-                        tone={prod.enabled ? 'success' : 'neutral'}
-                        label={prod.enabled ? '启用' : '预备停用'}
-                      />
-                    </TableCell>
-                    <TableCell className='text-end'>
-                      <div className='flex items-center justify-end gap-1'>
-                        <Button
-                          variant='outline'
-                          size='xs'
-                          onClick={() => openProdModal(prod)}
-                        >
-                          <Edit3 className='size-3.5' />
-                          编辑
-                        </Button>
-                        {canDelete &&
-                          (prod.planCount > 0 ? (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <span tabIndex={0} className='inline-flex'>
-                                  <Button
-                                    variant='ghost'
-                                    size='icon-xs'
-                                    disabled
-                                    aria-label='不可删除产品线'
-                                  >
-                                    <Trash2 className='size-3.5' />
-                                  </Button>
-                                </span>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                该产品线下关联 {prod.planCount} 个套餐，请先移除下属套餐。
-                              </TooltipContent>
-                            </Tooltip>
-                          ) : (
-                            <Popconfirm
-                              variant='destructive'
-                              title={`删除产品线「${prod.name}」？`}
-                              onConfirm={async () => {
-                                await productsAdminService.deleteProduct(prod.id)
-                                appMessage.success('零关联产品线已删除')
-                                await loadAll()
-                              }}
-                            >
-                              <Button
-                                variant='ghost'
-                                size='icon-xs'
-                                aria-label='删除产品线'
-                                className='text-[var(--danger-fg)]'
-                              >
-                                <Trash2 className='size-3.5' />
-                              </Button>
-                            </Popconfirm>
-                          ))}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </div>
+                )
+              }
+            />
+          </TabsContent>
+        </Tabs>
       </Main>
 
       {/* 720px 4-Tab 会员套餐全量权益编排抽屉 */}
@@ -689,10 +1137,10 @@ export function ProductsAndPlansHub() {
             <SheetTitle>
               {editingPlan
                 ? `编排会员套餐 · ${editingPlan.name}`
-                : '新建商业化会员套餐'}
+                : '新建商业会员套餐'}
             </SheetTitle>
             <SheetDescription>
-              一站式配置套餐定价、算力配赠、16 页客户端工作台菜单裁剪、14 平台账号上限与免费内置插件。
+              统一配置套餐定价、算力配赠、客户端菜单权限矩阵、14 平台账号上限与随套餐免费内置插件。
             </SheetDescription>
           </SheetHeader>
 
@@ -705,16 +1153,15 @@ export function ProductsAndPlansHub() {
               <TabsList variant='underline' className='border-b-0'>
                 <TabsTrigger value='quota'>1. 定价与核心配额</TabsTrigger>
                 <TabsTrigger value='menus'>
-                  2. 16 页菜单树 ({plMenuKeys.length}/16)
+                  2. 客户端菜单 ({plMenuKeys.length}/16)
                 </TabsTrigger>
-                <TabsTrigger value='platforms'>3. 14 平台默认上限</TabsTrigger>
+                <TabsTrigger value='platforms'>3. 14 平台上限</TabsTrigger>
                 <TabsTrigger value='plugins'>
                   4. 内置插件 ({plPluginCodes.length})
                 </TabsTrigger>
               </TabsList>
             </div>
 
-            {/* Tab 1: 定价与核心配额 */}
             <TabsContent
               value='quota'
               className='flex-1 space-y-4 overflow-y-auto p-5'
@@ -725,7 +1172,7 @@ export function ProductsAndPlansHub() {
                   <AlertDescription className='mt-0 flex items-center gap-1.5 text-xs'>
                     <ShieldAlert className='size-3.5 shrink-0' />
                     <span>
-                      当前为系统默认体验套餐（isDefaultTrial=true），允许调整体验天数与赠送算力，但严禁下架停用或删除。
+                      当前套餐为新注册客户默认体验兜底方案，支持调整体验天数与赠送算力，不可下架或删除。
                     </span>
                   </AlertDescription>
                 </Alert>
@@ -752,7 +1199,7 @@ export function ProductsAndPlansHub() {
                 </div>
 
                 <div className='space-y-1.5'>
-                  <Label>套餐唯一编码 (code)</Label>
+                  <Label>套餐唯一编码</Label>
                   <Input
                     value={plCode}
                     disabled={Boolean(editingPlan)}
@@ -772,7 +1219,7 @@ export function ProductsAndPlansHub() {
                 </div>
 
                 <div className='space-y-1.5'>
-                  <Label>销售价格（人民币元，落库自动转分）</Label>
+                  <Label>销售价格（人民币元）</Label>
                   <div>
                     <NumberStepper
                       value={plPriceYuan}
@@ -845,7 +1292,7 @@ export function ProductsAndPlansHub() {
                         checked={plDailyUnlimited}
                         onCheckedChange={setPlDailyUnlimited}
                       />
-                      <span>不限 (null)</span>
+                      <span>不限额度</span>
                     </label>
                   </div>
                   <div>
@@ -875,7 +1322,7 @@ export function ProductsAndPlansHub() {
                 </div>
 
                 <div className='space-y-1.5'>
-                  <Label>列表展示排序权重</Label>
+                  <Label>列表排序权重</Label>
                   <div>
                     <NumberStepper
                       value={plSort}
@@ -887,7 +1334,6 @@ export function ProductsAndPlansHub() {
                 </div>
               </div>
 
-              {/* 4 项核心能力门禁 */}
               <div className='grid grid-cols-1 gap-2.5 rounded-[10px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5 sm:grid-cols-2'>
                 {[
                   {
@@ -901,7 +1347,7 @@ export function ProductsAndPlansHub() {
                     set: setPlAllowDesk,
                   },
                   {
-                    label: '开放客户接入自有大模型 Key',
+                    label: '开放客户接入自有大模型密钥',
                     val: plAllowModel,
                     set: setPlAllowModel,
                   },
@@ -933,7 +1379,7 @@ export function ProductsAndPlansHub() {
               </div>
 
               <div className='flex items-center justify-between rounded-[8px] border border-[var(--row-border)] px-3.5 py-2.5'>
-                <span className='text-xs font-medium'>套餐上架启用状态</span>
+                <span className='text-xs font-medium'>套餐上架销售状态</span>
                 <Switch
                   checked={plEnabled}
                   disabled={editingPlan?.isDefaultTrial}
@@ -942,14 +1388,13 @@ export function ProductsAndPlansHub() {
               </div>
             </TabsContent>
 
-            {/* Tab 2: 16 页客户端工作台菜单授权树 + 3 预设 */}
             <TabsContent
               value='menus'
               className='flex-1 space-y-3.5 overflow-y-auto p-5'
             >
               <div className='flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--row-border)] bg-[var(--surface-muted)] px-3 py-2'>
                 <span className='text-xs text-[var(--foreground-secondary)]'>
-                  一键套用菜单裁剪预设：
+                  快捷套用菜单授权方案：
                 </span>
                 <div className='flex flex-wrap gap-1.5'>
                   {CLIENT_MENU_PRESETS.map((preset) => (
@@ -1019,9 +1464,6 @@ export function ProductsAndPlansHub() {
                               <span className='font-medium text-foreground'>
                                 {item.title}
                               </span>
-                              <span className='ms-auto font-mono text-[11px] text-[var(--foreground-muted)]'>
-                                {item.key}
-                              </span>
                             </label>
                           )
                         })}
@@ -1032,7 +1474,6 @@ export function ProductsAndPlansHub() {
               </div>
             </TabsContent>
 
-            {/* Tab 3: 14 平台默认上限 */}
             <TabsContent
               value='platforms'
               className='flex-1 space-y-3 overflow-y-auto p-5'
@@ -1054,9 +1495,7 @@ export function ProductsAndPlansHub() {
                     {pf.supported ? (
                       <NumberStepper
                         size='xs'
-                        value={
-                          plPlatformLimits[pf.key] ?? pf.defaultBindLimit
-                        }
+                        value={plPlatformLimits[pf.key] ?? pf.defaultBindLimit}
                         min={0}
                         max={200}
                         onChange={(next) =>
@@ -1078,13 +1517,12 @@ export function ProductsAndPlansHub() {
               </div>
             </TabsContent>
 
-            {/* Tab 4: 随套餐内置免费解锁插件 */}
             <TabsContent
               value='plugins'
               className='flex-1 space-y-2.5 overflow-y-auto p-5'
             >
               <div className='text-xs text-[var(--foreground-tertiary)]'>
-                勾选后，开通此套餐的终端客户可在有效期内免解锁费直接使用以下技能插件或智能体：
+                勾选后，订阅此套餐的企业客户可在有效期内免解锁费直接使用以下技能插件或智能体：
               </div>
               {plugins.map((plg) => {
                 const checked = plPluginCodes.includes(plg.code)
@@ -1109,7 +1547,7 @@ export function ProductsAndPlansHub() {
                         <span className='text-[13px] font-medium text-foreground'>
                           {plg.name}
                         </span>
-                        <Badge variant='neutral'>{plg.itemType}</Badge>
+                        <Badge variant='neutral'>{plg.categoryName}</Badge>
                       </div>
                       <div className='mt-0.5 text-xs text-[var(--foreground-tertiary)]'>
                         {plg.summary}
@@ -1147,10 +1585,10 @@ export function ProductsAndPlansHub() {
         <DialogContent size='sm'>
           <DialogHeader>
             <DialogTitle>
-              {editingProd ? '编辑商业化产品线' : '新建商业化产品线'}
+              {editingProd ? '编辑商业产品线' : '新建商业产品线'}
             </DialogTitle>
             <DialogDescription>
-              产品线用于对多套会员套餐按目标客群或渠道形态做分组归档。
+              按目标客群或交付形态对多套会员套餐做产品线分组归档。
             </DialogDescription>
           </DialogHeader>
           <div className='space-y-3.5'>

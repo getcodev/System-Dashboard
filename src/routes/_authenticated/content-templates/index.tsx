@@ -4,7 +4,7 @@ import { ContentTemplatesHub } from '@/features/content-templates'
 
 const templatesSearchSchema = z.object({
   tab: z
-    .enum(['industry', 'categories', 'title', 'body'])
+    .enum(['categories', 'templates', 'hotspot', 'industry', 'title', 'body'])
     .optional()
     .catch(undefined),
   industryId: z.string().optional().catch(undefined),

@@ -5,19 +5,20 @@ import {
   STATS_RANGE_OPTIONS,
   type StatsRangeKey,
 } from '@/contracts/admin-dto'
+import { cn } from '@/lib/utils'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { ArticleStatsPanel } from './article-stats'
 import { ModelStatsPanel } from './model-stats'
+
+const QUICK_RANGES: Array<{ value: StatsRangeKey; label: string }> = [
+  { value: 'today', label: '今日' },
+  { value: '7d', label: '近 7 日' },
+  { value: '30d', label: '近 30 日' },
+  { value: 'this_month', label: '本月' },
+]
 
 export function OperationsHub() {
   const navigate = useNavigate()
@@ -62,14 +63,14 @@ export function OperationsHub() {
           }
           className='gap-3.5'
         >
-          {/* 修正 4 硬约束（看板型多 Tab 页）：TabsList 与周期/口径控件同行融合于单张紧凑控制顶卡，杜绝三层白条叠罗汉 */}
-          <div className='flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] px-4 pt-1 pb-0 shadow-[var(--shadow-card)]'>
+          {/* 顶部丝滑下划线双 Tab + 轻量时间窗与口径胶囊 */}
+          <div className='flex flex-wrap items-center justify-between gap-3 border-b border-[var(--row-border)] pb-0.5'>
             <TabsList variant='underline' className='w-auto border-b-0'>
               <TabsTrigger value='article-stats'>
-                发文履约与异常重放
+                内容生产与分发统计
               </TabsTrigger>
               <TabsTrigger value='model-stats'>
-                大模型消耗与成本统计
+                大模型调用成本分析
               </TabsTrigger>
             </TabsList>
 
@@ -86,25 +87,34 @@ export function OperationsHub() {
                 >
                   <ToggleGroupItem value='platform'>平台资源池</ToggleGroupItem>
                   <ToggleGroupItem value='all'>全口径汇总</ToggleGroupItem>
-                  <ToggleGroupItem value='custom'>客户自有 Key</ToggleGroupItem>
+                  <ToggleGroupItem value='custom'>客户自有密钥</ToggleGroupItem>
                 </ToggleGroup>
               )}
 
-              <Select
-                value={activeRange}
-                onValueChange={(v) => patchSearch({ range: v as StatsRangeKey })}
+              <div
+                role='group'
+                aria-label='统计时间跨度'
+                className='inline-flex items-center rounded-[8px] border border-[var(--row-border)] bg-[var(--surface)] p-0.5'
               >
-                <SelectTrigger size='sm' className='w-[128px]'>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent align='end'>
-                  {STATS_RANGE_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      周期：{opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                {QUICK_RANGES.map((opt) => {
+                  const active = activeRange === opt.value
+                  return (
+                    <button
+                      key={opt.value}
+                      type='button'
+                      onClick={() => patchSearch({ range: opt.value })}
+                      className={cn(
+                        'inline-flex h-6 items-center rounded-[6px] px-2.5 text-xs transition-colors',
+                        active
+                          ? 'bg-[var(--primary-subtle)] font-medium text-primary'
+                          : 'text-[var(--foreground-tertiary)] hover:text-foreground'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
 

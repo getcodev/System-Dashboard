@@ -102,7 +102,7 @@ export function ClientGovernanceSheet({
   const [renewPlanId, setRenewPlanId] = useState<number>(1)
   const [renewReason, setRenewReason] = useState('')
 
-  // Tab 3: Single-field optimistic lock overrides (chained PATCH)
+  // Tab 3: 单字段独立权益微调
   const [localUpdatedAt, setLocalUpdatedAt] = useState('')
   const [ovWebsiteLimit, setOvWebsiteLimit] = useState(1)
   const [ovDailyUnlimited, setOvDailyUnlimited] = useState(false)
@@ -285,7 +285,7 @@ export function ClientGovernanceSheet({
         patches
       )
       appMessage.success(
-        `已链式串行提交 ${patches.length} 项单字段乐观锁微调，最新权益即时生效`
+        `已保存 ${patches.length} 项个体独立权益配置，最新权益即时生效`
       )
       hydrateFromUser(updated)
       await loadAuxData(user.id)
@@ -475,9 +475,9 @@ export function ClientGovernanceSheet({
                 </div>
               </div>
               <div>
-                <div className='text-[var(--foreground-tertiary)]'>乐观锁时间戳</div>
+                <div className='text-[var(--foreground-tertiary)]'>最后变更时间</div>
                 <div className='mt-0.5 truncate font-mono text-[var(--foreground-secondary)] tabular-nums'>
-                  {localUpdatedAt.slice(0, 19)}
+                  {localUpdatedAt.replace('T', ' ').slice(0, 19)}
                 </div>
               </div>
             </div>
@@ -529,7 +529,7 @@ export function ClientGovernanceSheet({
             )}
           </TabsContent>
 
-          {/* Tab 3: 个体独立权益三态覆盖（修正 6 & 8：ToggleGroup 三态 + 单字段链式 PATCH 乐观锁） */}
+          {/* Tab 3: 个体独立权益三态覆盖 */}
           <TabsContent
             value='overrides'
             className='flex-1 space-y-4 overflow-y-auto p-5'
@@ -538,26 +538,23 @@ export function ClientGovernanceSheet({
               <StatusIcon tone='primary' size={16} />
               <div className='min-w-0 flex-1'>
                 <AlertTitle className='flex flex-wrap items-center justify-between gap-2'>
-                  <span>
-                    PATCH /api/system/users/{user.id}/membership 单字段乐观锁契约
-                  </span>
+                  <span>客户个体独立权益覆盖策略</span>
                   <button
                     type='button'
                     onClick={() => {
                       setLocalUpdatedAt('2025-01-01T00:00:00.000Z')
                       appMessage.warning(
-                        '已注入过期 updatedAt 版本戳，点击下方提交可实测 409 REVISION_CONFLICT 乐观锁拦截'
+                        '已模拟其他管理员并发更新状态，点击下方保存可验证并发防覆盖保护'
                       )
                     }}
                     className='inline-flex items-center gap-1 text-xs text-primary hover:underline'
                   >
                     <AlertTriangle className='size-3' />
-                    模拟并发 409 冲突
+                    验证多人并发防覆盖
                   </button>
                 </AlertTitle>
                 <AlertDescription className='text-xs'>
-                  设为「跟随套餐 (null)」时将自动继承所属套餐基线配置；多字段修改将按序链式传递最新{' '}
-                  <code className='font-mono'>updatedAt</code> 串行落库。
+                  设为「跟随套餐」时自动继承当前订阅套餐基线权益；单独设为「强制开启 / 强制关闭」仅对该客户生效。
                 </AlertDescription>
               </div>
             </Alert>
@@ -566,25 +563,25 @@ export function ClientGovernanceSheet({
             <div className='space-y-2.5 rounded-[10px] border border-[var(--surface-border)] p-3.5'>
               {[
                 {
-                  label: '允许网页端云端直推 (allowWebPublish)',
+                  label: '允许网页端云端直推',
                   base: currentPlan?.allowWebPublish ?? true,
                   val: ovWebPub,
                   setVal: setOvWebPub,
                 },
                 {
-                  label: '允许桌面客户端发布 (allowDesktopPublish)',
+                  label: '允许桌面客户端发布',
                   base: currentPlan?.allowDesktopPublish ?? false,
                   val: ovDeskPub,
                   setVal: setOvDeskPub,
                 },
                 {
-                  label: '允许接入自有大模型 Key (allowCustomModel)',
+                  label: '允许接入自有大模型密钥',
                   base: currentPlan?.allowCustomModel ?? false,
                   val: ovCustomModel,
                   setVal: setOvCustomModel,
                 },
                 {
-                  label: '允许接入私有 OSS 存储 (allowCustomStorage)',
+                  label: '允许接入私有对象存储',
                   base: currentPlan?.allowCustomStorage ?? false,
                   val: ovCustomStorage,
                   setVal: setOvCustomStorage,
@@ -611,7 +608,7 @@ export function ClientGovernanceSheet({
                     }}
                   >
                     <ToggleGroupItem value='inherit'>
-                      跟随套餐 (null)
+                      跟随套餐
                     </ToggleGroupItem>
                     <ToggleGroupItem value='true'>强制开启</ToggleGroupItem>
                     <ToggleGroupItem value='false'>强制关闭</ToggleGroupItem>
@@ -623,7 +620,7 @@ export function ClientGovernanceSheet({
             {/* 配额数值覆盖 */}
             <div className='grid grid-cols-1 gap-3.5 sm:grid-cols-2'>
               <div className='space-y-1.5'>
-                <Label>可绑定企业网站上限 (websiteLimit)</Label>
+                <Label>可绑定企业网站上限</Label>
                 <div>
                   <NumberStepper
                     value={ovWebsiteLimit}
@@ -642,7 +639,7 @@ export function ClientGovernanceSheet({
                       checked={ovDailyUnlimited}
                       onCheckedChange={setOvDailyUnlimited}
                     />
-                    <span>不限额度 (null)</span>
+                    <span>不限额度</span>
                   </label>
                 </div>
                 <div>
@@ -665,7 +662,7 @@ export function ClientGovernanceSheet({
                       checked={ovStorageInherit}
                       onCheckedChange={setOvStorageInherit}
                     />
-                    <span>跟随套餐 (null)</span>
+                    <span>跟随套餐</span>
                   </label>
                 </div>
                 <div>
@@ -682,7 +679,7 @@ export function ClientGovernanceSheet({
               </div>
 
               <div className='space-y-1.5'>
-                <Label>会员到期时间微调 (expiresAt)</Label>
+                <Label>会员到期时间微调</Label>
                 <Input
                   value={ovExpiresAt}
                   onChange={(e) => setOvExpiresAt(e.target.value)}
@@ -692,11 +689,11 @@ export function ClientGovernanceSheet({
             </div>
 
             <div className='space-y-1.5'>
-              <Label>独立权益微调原因（必填审计字段）</Label>
+              <Label>独立权益微调原因（必填审计说明）</Label>
               <Input
                 value={adjustReason}
                 onChange={(e) => setAdjustReason(e.target.value)}
-                placeholder='例如：大客户售前 POC 联调特批开放自有模型 Key 30 天'
+                placeholder='例如：大客户售前联调特批开放自有模型接入权限 30 天'
               />
             </div>
 
@@ -709,7 +706,7 @@ export function ClientGovernanceSheet({
                   onClick={() => hydrateFromUser(user)}
                 >
                   <RefreshCw className='size-3.5' />
-                  同步最新乐观锁快照
+                  重新同步最新配置
                 </Button>
                 <Button
                   size='sm'
@@ -717,7 +714,7 @@ export function ClientGovernanceSheet({
                   onClick={() => void handleSaveOverrides()}
                 >
                   <Save className='size-3.5' />
-                  链式提交权益微调
+                  保存个体权益配置
                 </Button>
               </div>
             )}
@@ -729,8 +726,7 @@ export function ClientGovernanceSheet({
             className='flex-1 space-y-3 overflow-y-auto p-5'
           >
             <div className='text-xs text-[var(--foreground-tertiary)]'>
-              已正式适配 6 大自媒体平台可单独调整该客户允许绑定的最大账号数；其余 8 个规划中平台受{' '}
-              <code className='font-mono'>supported=false</code> 契约锁定。
+              已正式开放的 6 大自媒体平台可单独设置该客户最大绑定账号数；其余规划中平台将在官方执行器上线后自动解锁。
             </div>
             <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-2'>
               {MEDIA_PLATFORM_VISUALS.map((pf) => {

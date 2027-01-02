@@ -100,7 +100,7 @@ export function CreditsAdjustDialog({
         <DialogHeader>
           <DialogTitle>客户算力充值与手工调账</DialogTitle>
           <DialogDescription>
-            POST /api/credits/admin/adjust · 写入 24 字段不可篡改流水并开启该客户账本防删保护。
+            调账结果即时计入不可篡改财务算力流水，并同步记录经办管理员与审计回单号。
           </DialogDescription>
         </DialogHeader>
 
@@ -193,7 +193,7 @@ export function CreditsAdjustDialog({
 
           {direction === 'add' && (
             <div className='space-y-1.5'>
-              <Label>入账业务场景 (bizScene)</Label>
+              <Label>入账业务场景</Label>
               <Select
                 value={bizScene}
                 onValueChange={(v) =>
@@ -205,10 +205,10 @@ export function CreditsAdjustDialog({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value='admin_recharge'>
-                    管理员算力充值 (admin_recharge)
+                    对公收款算力充值
                   </SelectItem>
                   <SelectItem value='manual_adjust'>
-                    售后补偿手工发放 (manual_adjust)
+                    售后补偿手工发放
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -232,7 +232,7 @@ export function CreditsAdjustDialog({
             <Alert variant='danger' className='py-2'>
               <StatusIcon tone='danger' size={15} />
               <AlertDescription className='mt-0 text-xs'>
-                扣减额度超过客户当前可用余额，提交将被服务端 400 INSUFFICIENT_CREDITS 拒绝。
+                冲正扣减点数已超过该客户当前可用余额，请核对后再提交。
               </AlertDescription>
             </Alert>
           )}

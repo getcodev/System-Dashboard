@@ -89,7 +89,7 @@ export function ProfileDropdown() {
                 </Badge>
               </div>
               <div className='truncate font-mono text-xs text-[var(--foreground-muted)] tabular-nums'>
-                Realm: {session.realm} · ID #{session.id}
+                总控管理域 · 工号 #{session.id}
               </div>
             </div>
           </div>
@@ -166,7 +166,7 @@ export function ProfileDropdown() {
             </div>
             <div>
               <dt className='text-xs text-[var(--foreground-tertiary)]'>
-                角色与隔离域
+                所属权限域
               </dt>
               <dd className='mt-0.5 flex flex-wrap items-center gap-1.5'>
                 {session.roles.map((r) => (
@@ -174,8 +174,8 @@ export function ProfileDropdown() {
                     {r.name}
                   </Badge>
                 ))}
-                <span className='font-mono text-xs text-[var(--foreground-tertiary)]'>
-                  Realm: {session.realm}
+                <span className='text-xs text-[var(--foreground-tertiary)]'>
+                  总控管理台
                 </span>
               </dd>
             </div>

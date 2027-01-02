@@ -1,24 +1,18 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { type ColumnDef, useTable } from '@tanstack/react-table'
 import {
+  Ban,
   Edit3,
-  Flame,
-  Play,
+  MoreHorizontal,
   Plus,
-  RefreshCw,
-  Save,
-  Search as SearchIcon,
+  RotateCcw,
   ShieldBan,
   Sparkles,
   Trash2,
   UserPlus,
-  X,
 } from 'lucide-react'
 import {
-  type AdminHotTopicCrawlLog,
-  type AdminHotTopicSettings,
-  type AdminHotTopicSource,
-  type AdminHotTopicTestResult,
   type AdminPluginCategory,
   type AdminPluginItem,
   type AdminPluginSubscriptionItem,
@@ -30,6 +24,7 @@ import {
   type SkillRole,
 } from '@/contracts/admin-dto'
 import { appMessage } from '@/lib/feedback'
+import { extractAvatarChar, formatShortDate } from '@/lib/formatters'
 import {
   notifyAdminError,
   pluginsAdminService,
@@ -40,8 +35,15 @@ import {
   NumberStepper,
   PromptSlotEditor,
   type PromptSlotItem,
-  TagInput,
 } from '@/components/biz'
+import {
+  DataTableColumnHeader,
+  DataTableFacetedFilter,
+  type DataTableFeatures,
+  dataTableFeatures,
+  DataTableFilterCard,
+  DataTablePanel,
+} from '@/components/data-table'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
 import { Badge, StatusBadge } from '@/components/ui/badge'
@@ -54,9 +56,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from '@/components/ui/hover-card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Popconfirm } from '@/components/ui/popconfirm'
 import {
   Select,
   SelectContent,
@@ -73,15 +86,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import {
   Tooltip,
@@ -89,37 +94,54 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 
+const UNLOCK_MODE_LABELS: Record<PluginUnlockMode, string> = {
+  free: '全员免费',
+  plan_included: '套餐内含',
+  credits_unlock: '多规格订阅',
+  admin_grant: '特批开通',
+}
+
+function resolveRuntimeBadge(plg: AdminPluginItem): {
+  label: string
+  variant: 'info' | 'warning' | 'primary'
+} {
+  if (plg.runtimeType === 'code_plugin') {
+    return { label: '原生代码插件', variant: 'warning' }
+  }
+  if (plg.itemType === 'skill') {
+    return { label: '自动化技能', variant: 'primary' }
+  }
+  return { label: 'Prompt 智能体', variant: 'info' }
+}
+
 export function PluginsAndHotspotHub() {
   const navigate = useNavigate()
   const search = useSearch({ from: '/_authenticated/plugins/' })
 
   const canManage = useHasAdminPerm('system:plugins:manage')
-  const canGrant = useHasAdminPerm(['system:plugins:grant', 'system:plugins:manage'])
-  const canHotspot = useHasAdminPerm('system:hot-topics:crawl')
+  const canGrant = useHasAdminPerm([
+    'system:plugins:grant',
+    'system:plugins:manage',
+  ])
 
-  const activeTab = search.tab || 'catalog'
-  const [keyword, setKeyword] = useState('')
-  const [typeFilter, setTypeFilter] = useState('all')
+  const rawTab = search.tab || 'catalog'
+  const activeTab = rawTab === 'hotspot' ? 'catalog' : rawTab
+
+  // 热点源编排已按设计规范提升为「词库与指令模板」第 3 个平行 Tab，保留旧链接自动跳转兼容
+  useEffect(() => {
+    if (search.tab === 'hotspot') {
+      void navigate({
+        to: '/content-templates',
+        search: { tab: 'hotspot' as never },
+        replace: true,
+      })
+    }
+  }, [navigate, search.tab])
 
   const [plugins, setPlugins] = useState<AdminPluginItem[]>([])
   const [categories, setCategories] = useState<AdminPluginCategory[]>([])
   const [subs, setSubs] = useState<AdminPluginSubscriptionItem[]>([])
   const [users, setUsers] = useState<AdminUserListItem[]>([])
-
-  // Hotspot Radar State
-  const [hotSources, setHotSources] = useState<AdminHotTopicSource[]>([])
-  const [hotSettings, setHotSettings] = useState<AdminHotTopicSettings>({
-    blacklistKeywords: [],
-    matchCooldownSeconds: 180,
-    dailyMatchLimit: 20,
-    modelPoolCode: 'ai_agent',
-    updatedAt: null,
-  })
-  const [hotLogs, setHotLogs] = useState<AdminHotTopicCrawlLog[]>([])
-  const [crawlingAll, setCrawlingAll] = useState(false)
-  const [probeResult, setProbeResult] = useState<AdminHotTopicTestResult | null>(
-    null
-  )
 
   // 720px PromptAgent & Plugin Orchestration Sheet
   const [agentSheetOpen, setAgentSheetOpen] = useState(false)
@@ -159,39 +181,22 @@ export function PluginsAndHotspotHub() {
   const [grantPluginCode, setGrantPluginCode] = useState('hotspot_radar_pro')
   const [grantDays, setGrantDays] = useState(30)
 
-  // Custom Hot Source Modal
-  const [srcModalOpen, setSrcModalOpen] = useState(false)
-  const [srcCode, setSrcCode] = useState('')
-  const [srcName, setSrcName] = useState('')
-  const [srcUrl, setSrcUrl] = useState('')
-
   const loadWorkspace = useCallback(async () => {
     try {
-      const [plgRes, catRes, subRes, hotRes, usrRes] = await Promise.all([
-        pluginsAdminService.list({
-          keyword: activeTab === 'catalog' ? keyword : undefined,
-          itemType: typeFilter === 'all' ? undefined : typeFilter,
-        }),
+      const [plgRes, catRes, subRes, usrRes] = await Promise.all([
+        pluginsAdminService.list(),
         pluginsAdminService.listCategories(),
-        pluginsAdminService.listSubscriptions({
-          keyword: activeTab === 'subscriptions' ? keyword : undefined,
-          page: 1,
-          pageSize: 100,
-        }),
-        pluginsAdminService.getHotTopicWorkspace(),
-        usersAdminService.list({ page: 1, pageSize: 100 }),
+        pluginsAdminService.listSubscriptions({ page: 1, pageSize: 100 }),
+        usersAdminService.list({ page: 1, pageSize: 200 }),
       ])
       setPlugins(plgRes)
       setCategories(catRes)
       setSubs(subRes.list)
-      setHotSources(hotRes.sources)
-      setHotSettings(hotRes.settings)
-      setHotLogs(hotRes.recentLogs)
       setUsers(usrRes.list)
     } catch (err) {
       notifyAdminError(err, '加载技能与插件中心失败')
     }
-  }, [activeTab, keyword, typeFilter])
+  }, [])
 
   useEffect(() => {
     void loadWorkspace()
@@ -235,7 +240,7 @@ export function PluginsAndHotspotHub() {
     setAgentSheetOpen(true)
   }
 
-  const openEditPlugin = (item: AdminPluginItem) => {
+  const openEditPlugin = useCallback((item: AdminPluginItem) => {
     setIsCreatingPlugin(false)
     setAgCode(item.code)
     setAgName(item.name)
@@ -250,47 +255,69 @@ export function PluginsAndHotspotHub() {
     setAgStatus(item.status)
     setAgSystemPrompt(item.runtimeConfig?.systemPrompt || '')
     setAgUserPrompt(item.runtimeConfig?.userPromptTemplate || '')
-    setAgFields(item.runtimeConfig?.inputFields ? [...item.runtimeConfig.inputFields] : [])
+    setAgFields(
+      item.runtimeConfig?.inputFields ? [...item.runtimeConfig.inputFields] : []
+    )
     setAgSkus([...item.skus])
     setAgentSheetOpen(true)
-  }
+  }, [])
+
+  const handleTogglePluginStatus = useCallback(
+    async (plg: AdminPluginItem) => {
+      const nextStatus = plg.status === 'published' ? 'disabled' : 'published'
+      try {
+        await pluginsAdminService.update(plg.code, {
+          name: plg.name,
+          status: nextStatus,
+        })
+        appMessage.success(
+          `「${plg.name}」已${nextStatus === 'published' ? '重新上架' : '下架停用'}`
+        )
+        await loadWorkspace()
+      } catch (err) {
+        notifyAdminError(err, '更新插件状态失败')
+      }
+    },
+    [loadWorkspace]
+  )
 
   const handleSavePlugin = async () => {
     setSaving(true)
     try {
-      const payload: Partial<AdminPluginItem> & { code: string; name: string } = {
-        code: agCode.trim(),
-        name: agName.trim(),
-        itemType: agItemType,
-        runtimeType: agRuntimeType,
-        skillRole: agRole,
-        categoryCode: agCategory,
-        summary: agSummary,
-        unlockMode: agUnlockMode,
-        trialUses: agTrialUses,
-        runCreditsCost: agRunCredits,
-        status: agStatus,
-        skus: agSkus,
-        creditsCost: agSkus[0]?.creditsCost ?? 0,
-        priceInCents: agSkus[0]?.priceInCents ?? 0,
-        runtimeConfig:
-          agRuntimeType === 'prompt_agent'
-            ? {
-                systemPrompt: agSystemPrompt,
-                userPromptTemplate: agUserPrompt,
-                inputFields: agFields,
-                modelPoolCode: 'ai_agent',
-                injectBrandProfile: true,
-                outputFormat: 'markdown',
-              }
-            : null,
-      }
+      const payload: Partial<AdminPluginItem> & { code: string; name: string } =
+        {
+          code: agCode.trim(),
+          name: agName.trim(),
+          itemType: agItemType,
+          runtimeType: agRuntimeType,
+          skillRole: agRole,
+          categoryCode: agCategory,
+          summary: agSummary,
+          unlockMode: agUnlockMode,
+          trialUses: agTrialUses,
+          runCreditsCost: agRunCredits,
+          status: agStatus,
+          skus: agSkus,
+          creditsCost: agSkus[0]?.creditsCost ?? 0,
+          priceInCents: agSkus[0]?.priceInCents ?? 0,
+          runtimeConfig:
+            agRuntimeType === 'prompt_agent'
+              ? {
+                  systemPrompt: agSystemPrompt,
+                  userPromptTemplate: agUserPrompt,
+                  inputFields: agFields,
+                  modelPoolCode: 'ai_agent',
+                  injectBrandProfile: true,
+                  outputFormat: 'markdown',
+                }
+              : null,
+        }
       if (isCreatingPlugin) {
         await pluginsAdminService.create(payload)
-        appMessage.success(`零代码智能体「${agName}」已发布上架`)
+        appMessage.success(`智能体「${agName}」已发布上架`)
       } else {
         await pluginsAdminService.update(agCode, payload)
-        appMessage.success(`插件「${agName}」配置已更新`)
+        appMessage.success(`「${agName}」配置已更新`)
       }
       setAgentSheetOpen(false)
       await loadWorkspace()
@@ -306,15 +333,558 @@ export function PluginsAndHotspotHub() {
       .filter((f) => f.key.trim())
       .map((f) => ({
         token: `{${f.key.trim()}}`,
-        label: `{${f.key.trim()}} (${f.label || '表单字段'})`,
+        label: `{${f.key.trim()}} (${f.label || '输入变量'})`,
       })),
     {
       token: '{地址}',
       guarded: true,
       guardReason:
-        '受业务边界红线保护占位符（自动注入 company-profile 企业地址，严禁移除）',
+        '受业务红线保护占位符（自动注入客户企业经营地址，不可移除）',
     },
   ]
+
+  /* ==================== Tab 1: 插件与智能体 7 列单行化 ==================== */
+  const catalogColumns = useMemo<ColumnDef<DataTableFeatures, AdminPluginItem>[]>(
+    () => [
+      {
+        id: 'pluginEntity',
+        accessorFn: (r) => `${r.name} ${r.code} ${r.categoryName} ${r.summary}`,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='名称 / 唯一编码' />
+        ),
+        cell: ({ row }) => {
+          const plg = row.original
+          return (
+            <div className='flex max-w-[270px] min-w-[210px] items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {extractAvatarChar(plg.name, '技')}
+              </span>
+              <div className='flex min-w-0 flex-col gap-0.5'>
+                <button
+                  type='button'
+                  onClick={() => openEditPlugin(plg)}
+                  className='truncate text-start text-[14px] leading-5 font-medium text-foreground underline-offset-3 hover:text-primary hover:underline'
+                >
+                  {plg.name}
+                </button>
+                <div className='truncate font-mono text-xs text-[var(--foreground-muted)]'>
+                  {plg.code} · {plg.categoryName}
+                </div>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        id: 'runtimeType',
+        accessorKey: 'runtimeType',
+        header: () => <span>形态与引擎</span>,
+        cell: ({ row }) => {
+          const meta = resolveRuntimeBadge(row.original)
+          return (
+            <span className='whitespace-nowrap'>
+              <Badge variant={meta.variant}>{meta.label}</Badge>
+            </span>
+          )
+        },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        accessorKey: 'unlockMode',
+        header: () => <span>商业解锁</span>,
+        cell: ({ row }) => {
+          const plg = row.original
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <span className='cursor-default border-b border-dashed border-[var(--foreground-muted)]/45 text-[13px] whitespace-nowrap text-[var(--foreground-secondary)]'>
+                  {UNLOCK_MODE_LABELS[plg.unlockMode] || plg.unlockMode}
+                </span>
+              </HoverCardTrigger>
+              <HoverCardContent className='w-60 p-3 text-xs'>
+                <div className='mb-1.5 border-b border-[var(--row-border)] pb-1 font-medium text-[var(--foreground-strong)]'>
+                  商业化解锁与试用规则
+                </div>
+                <div className='space-y-1'>
+                  <div className='flex justify-between'>
+                    <span className='text-[var(--foreground-tertiary)]'>
+                      未解锁免费试用
+                    </span>
+                    <span className='font-mono tabular-nums'>
+                      {plg.trialUses} 次
+                    </span>
+                  </div>
+                  {plg.skus.length > 0 ? (
+                    plg.skus.map((sku) => (
+                      <div key={sku.code} className='flex justify-between'>
+                        <span className='text-[var(--foreground-tertiary)]'>
+                          {sku.label} ({sku.durationDays}天)
+                        </span>
+                        <span className='font-mono tabular-nums'>
+                          {sku.creditsCost} 点
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className='text-[var(--foreground-tertiary)]'>
+                      无独立付费周期规格
+                    </div>
+                  )}
+                </div>
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        accessorKey: 'runCreditsCost',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='单次消耗' align='right' />
+        ),
+        meta: { className: 'text-end' },
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap tabular-nums'>
+            {row.original.runCreditsCost} 点/次
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'activeSubscriptionCount',
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='活跃订阅' align='right' />
+        ),
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const plg = row.original
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <span className='cursor-default border-b border-dashed border-[var(--foreground-muted)]/45 font-mono text-[13px] whitespace-nowrap text-foreground tabular-nums'>
+                  {plg.activeSubscriptionCount} 家
+                </span>
+              </HoverCardTrigger>
+              <HoverCardContent align='end' className='w-52 p-3 text-xs'>
+                <div className='flex justify-between'>
+                  <span className='text-[var(--foreground-tertiary)]'>
+                    历史累计调用
+                  </span>
+                  <span className='font-mono font-medium tabular-nums'>
+                    {plg.useCount.toLocaleString()} 次
+                  </span>
+                </div>
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+      },
+      {
+        accessorKey: 'status',
+        header: () => <span className='ps-5'>状态</span>,
+        meta: { className: 'ps-5!' },
+        cell: ({ row }) => (
+          <span className='whitespace-nowrap'>
+            <StatusBadge
+              tone={row.original.status === 'published' ? 'success' : 'neutral'}
+              label={row.original.status === 'published' ? '已上架' : '已下架'}
+            />
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'itemType',
+        accessorKey: 'itemType',
+        header: () => <span>能力形态</span>,
+        cell: ({ row }) => (
+          <span className='text-xs whitespace-nowrap'>
+            {row.original.itemType}
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const plg = row.original
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={() => openEditPlugin(plg)}
+              >
+                配置
+              </Button>
+              {canGrant && (
+                <Button
+                  variant='ghost'
+                  size='xs'
+                  className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                  onClick={() => {
+                    setGrantPluginCode(plg.code)
+                    setGrantOpen(true)
+                  }}
+                >
+                  授权
+                </Button>
+              )}
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant='ghost' size='icon-xs' aria-label='更多操作'>
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-44'>
+                  <DropdownMenuItem onClick={() => openEditPlugin(plg)}>
+                    <Edit3 className='size-3.5' />
+                    编排提示词与规格
+                  </DropdownMenuItem>
+                  {canManage && (
+                    <DropdownMenuItem
+                      onClick={() => void handleTogglePluginStatus(plg)}
+                    >
+                      {plg.status === 'published' ? (
+                        <>
+                          <Ban className='size-3.5' />
+                          下架停用
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw className='size-3.5' />
+                          重新上架
+                        </>
+                      )}
+                    </DropdownMenuItem>
+                  )}
+                  {canManage && (
+                    <>
+                      <DropdownMenuSeparator />
+                      {plg.runtimeType === 'code_plugin' ? (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <span tabIndex={0} className='block'>
+                              <DropdownMenuItem variant='destructive' disabled>
+                                <Trash2 className='size-3.5' />
+                                删除
+                              </DropdownMenuItem>
+                            </span>
+                          </TooltipTrigger>
+                          <TooltipContent side='left' className='max-w-[230px]'>
+                            原生代码插件与核心引擎绑定，仅支持下架停用，不可物理删除。
+                          </TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <DropdownMenuItem
+                          variant='destructive'
+                          onClick={async () => {
+                            await pluginsAdminService.remove(plg.code)
+                            appMessage.success(`已删除智能体「${plg.name}」`)
+                            await loadWorkspace()
+                          }}
+                        >
+                          <Trash2 className='size-3.5' />
+                          删除
+                        </DropdownMenuItem>
+                      )}
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [
+      canGrant,
+      canManage,
+      handleTogglePluginStatus,
+      loadWorkspace,
+      openEditPlugin,
+    ]
+  )
+
+  const catalogTable = useTable({
+    features: dataTableFeatures,
+    data: plugins,
+    columns: catalogColumns,
+    initialState: {
+      pagination: { pageIndex: 0, pageSize: 10 },
+      columnVisibility: { itemType: false },
+    },
+  })
+
+  /* ==================== Tab 2: 插件分类字典 ==================== */
+  const categoryColumns = useMemo<
+    ColumnDef<DataTableFeatures, AdminPluginCategory>[]
+  >(
+    () => [
+      {
+        id: 'catEntity',
+        accessorFn: (r) => `${r.name} ${r.code}`,
+        header: () => <span>分类名称 / 编码</span>,
+        cell: ({ row }) => (
+          <div className='flex items-center gap-2.5'>
+            <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+              {extractAvatarChar(row.original.name, '类')}
+            </span>
+            <div className='flex flex-col gap-0.5'>
+              <span className='text-[14px] leading-5 font-medium text-foreground'>
+                {row.original.name}
+              </span>
+              <span className='font-mono text-xs text-[var(--foreground-muted)]'>
+                {row.original.code}
+              </span>
+            </div>
+          </div>
+        ),
+        enableHiding: false,
+      },
+      {
+        accessorKey: 'pluginCount',
+        header: () => <div className='text-end'>挂载能力数</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap tabular-nums'>
+            {row.original.pluginCount} 款
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'sort',
+        header: () => <div className='text-end'>排序权重</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap tabular-nums'>
+            {row.original.sort}
+          </span>
+        ),
+      },
+      {
+        id: 'catStatus',
+        accessorFn: (r) => (r.enabled ? 'enabled' : 'disabled'),
+        header: () => <span className='ps-5'>状态</span>,
+        meta: { className: 'ps-5!' },
+        cell: ({ row }) => (
+          <span className='whitespace-nowrap'>
+            <StatusBadge
+              tone={row.original.enabled ? 'success' : 'neutral'}
+              label={row.original.enabled ? '显示中' : '已隐藏'}
+            />
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const cat = row.original
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={() => {
+                  setCatId(cat.id)
+                  setCatCode(cat.code)
+                  setCatName(cat.name)
+                  setCatSort(cat.sort)
+                  setCatModalOpen(true)
+                }}
+              >
+                编辑
+              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant='ghost' size='icon-xs' aria-label='分类操作'>
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-40'>
+                  {canManage &&
+                    (cat.pluginCount > 0 ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span tabIndex={0} className='block'>
+                            <DropdownMenuItem variant='destructive' disabled>
+                              <Trash2 className='size-3.5' />
+                              删除分类
+                            </DropdownMenuItem>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent side='left'>
+                          分类下挂载 {cat.pluginCount} 款插件，无法直接删除
+                        </TooltipContent>
+                      </Tooltip>
+                    ) : (
+                      <DropdownMenuItem
+                        variant='destructive'
+                        onClick={async () => {
+                          await pluginsAdminService.deleteCategory(cat.id)
+                          appMessage.success('空分类已删除')
+                          await loadWorkspace()
+                        }}
+                      >
+                        <Trash2 className='size-3.5' />
+                        删除分类
+                      </DropdownMenuItem>
+                    ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [canManage, loadWorkspace]
+  )
+
+  const categoryTable = useTable({
+    features: dataTableFeatures,
+    data: categories,
+    columns: categoryColumns,
+    initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
+  })
+
+  /* ==================== Tab 3: 客户订阅与手工授权 ==================== */
+  const subColumns = useMemo<
+    ColumnDef<DataTableFeatures, AdminPluginSubscriptionItem>[]
+  >(
+    () => [
+      {
+        id: 'subEntity',
+        accessorFn: (r) =>
+          `${r.pluginName || r.pluginCode} ${r.username} ${r.phone || ''}`,
+        header: () => <span>授权插件 / 客户账号</span>,
+        cell: ({ row }) => {
+          const sub = row.original
+          return (
+            <div className='flex items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {extractAvatarChar(sub.pluginName || sub.pluginCode, '授')}
+              </span>
+              <div className='flex flex-col gap-0.5'>
+                <span className='text-[14px] leading-5 font-medium text-foreground'>
+                  {sub.pluginName || sub.pluginCode}
+                </span>
+                <span className='font-mono text-xs text-[var(--foreground-muted)]'>
+                  @{sub.username} · {sub.pluginCode}
+                </span>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        accessorKey: 'grantSource',
+        header: () => <span>授权来源</span>,
+        cell: ({ row }) => (
+          <Badge variant='primary' className='whitespace-nowrap'>
+            {row.original.grantSource === 'admin_grant'
+              ? '管理员特批'
+              : row.original.grantSource === 'credits_exchange'
+                ? '算力兑换'
+                : row.original.grantSource}
+          </Badge>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        accessorKey: 'unlockedAt',
+        header: () => <span>开通日期</span>,
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap text-[var(--foreground-tertiary)] tabular-nums'>
+            {formatShortDate(row.original.unlockedAt)}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'expiresAt',
+        header: () => <span>到期日期</span>,
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap text-[var(--foreground-tertiary)] tabular-nums'>
+            {row.original.expiresAt
+              ? formatShortDate(row.original.expiresAt)
+              : '长期有效'}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'status',
+        header: () => <span>状态</span>,
+        cell: ({ row }) => (
+          <span className='whitespace-nowrap'>
+            <StatusBadge
+              tone={row.original.status === 'active' ? 'success' : 'neutral'}
+              label={row.original.status === 'active' ? '生效中' : '已失效'}
+            />
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const sub = row.original
+          return (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant='ghost' size='icon-xs' aria-label='授权操作'>
+                  <MoreHorizontal className='size-4' />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='w-40'>
+                <DropdownMenuItem
+                  disabled={!canGrant || sub.status !== 'active'}
+                  variant='destructive'
+                  onClick={async () => {
+                    await pluginsAdminService.revokeSubscription(
+                      sub.userId,
+                      sub.pluginCode
+                    )
+                    appMessage.success('已吊销该客户插件授权')
+                    await loadWorkspace()
+                  }}
+                >
+                  <ShieldBan className='size-3.5' />
+                  吊销插件授权
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [canGrant, loadWorkspace]
+  )
+
+  const subTable = useTable({
+    features: dataTableFeatures,
+    data: subs,
+    columns: subColumns,
+    initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
+  })
 
   return (
     <>
@@ -325,93 +895,133 @@ export function PluginsAndHotspotHub() {
       />
 
       <Main>
-        {/* 修正 4 硬约束：列表型多 Tab 页将 TabsList 内聚融合于首张控制白卡顶栏 */}
-        <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-          <div className='border-b border-[var(--row-border)] px-4 pt-1'>
-            <Tabs
-              value={activeTab}
-              onValueChange={(v) => {
-                setKeyword('')
-                void navigate({
-                  to: '/plugins',
-                  search: {
-                    tab: v as
-                      | 'catalog'
-                      | 'categories'
-                      | 'subscriptions'
-                      | 'hotspot',
-                  },
-                  replace: true,
-                })
-              }}
-            >
-              <TabsList variant='underline' className='border-b-0'>
-                <TabsTrigger value='catalog'>
-                  插件与零代码智能体目录 ({plugins.length})
-                </TabsTrigger>
-                <TabsTrigger value='categories'>
-                  市场分类管理 ({categories.length})
-                </TabsTrigger>
-                <TabsTrigger value='subscriptions'>
-                  客户插件授权台账 ({subs.length})
-                </TabsTrigger>
-                <TabsTrigger value='hotspot'>
-                  热点雷达信源与风控 ({hotSources.length} 源)
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) =>
+            void navigate({
+              to: '/plugins',
+              search: {
+                tab: v as 'catalog' | 'categories' | 'subscriptions',
+              },
+              replace: true,
+            })
+          }
+          className='gap-3.5'
+        >
+          <div className='border-b border-[var(--row-border)] pb-0.5'>
+            <TabsList variant='underline' className='w-auto border-b-0'>
+              <TabsTrigger value='catalog'>插件与智能体</TabsTrigger>
+              <TabsTrigger value='categories'>插件分类字典</TabsTrigger>
+              <TabsTrigger value='subscriptions'>
+                客户订阅与手工授权
+              </TabsTrigger>
+            </TabsList>
           </div>
 
-          <div className='flex flex-wrap items-center justify-between gap-2.5 px-4 py-3'>
-            {activeTab === 'catalog' && (
-              <>
-                <div className='flex flex-wrap items-center gap-2'>
-                  <div className='relative flex w-[248px] items-center'>
-                    <SearchIcon className='pointer-events-none absolute start-2.5 size-3.5 text-[var(--foreground-muted)]' />
-                    <Input
-                      size='sm'
-                      value={keyword}
-                      onChange={(e) => setKeyword(e.target.value)}
-                      placeholder='搜索插件编码、名称、标签...'
-                      className='ps-8 pe-7'
-                    />
-                    {keyword && (
-                      <button
-                        type='button'
-                        onClick={() => setKeyword('')}
-                        className='absolute end-1.5 grid size-5 place-items-center text-[var(--foreground-muted)]'
-                      >
-                        <X className='size-3' />
-                      </button>
+          {/* Tab 1: 插件与智能体 */}
+          <TabsContent value='catalog' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={catalogTable}
+              searchKey='pluginEntity'
+              searchPlaceholder='搜索插件名称、唯一编码或分类...'
+              extraLeft={
+                <>
+                  <DataTableFacetedFilter
+                    column={catalogTable.getColumn('itemType')}
+                    title='形态'
+                    options={[
+                      { label: '行业智能体', value: 'agent' },
+                      { label: '功能插件', value: 'plugin' },
+                      { label: '单项技能', value: 'skill' },
+                    ]}
+                  />
+                  <DataTableFacetedFilter
+                    column={catalogTable.getColumn('runtimeType')}
+                    title='运行引擎'
+                    options={[
+                      { label: 'Prompt 智能体', value: 'prompt_agent' },
+                      { label: '原生代码插件', value: 'code_plugin' },
+                    ]}
+                  />
+                  <DataTableFacetedFilter
+                    column={catalogTable.getColumn('unlockMode')}
+                    title='解锁模式'
+                    options={Object.entries(UNLOCK_MODE_LABELS).map(
+                      ([k, lbl]) => ({ label: lbl, value: k })
                     )}
-                  </div>
-                  <Select value={typeFilter} onValueChange={setTypeFilter}>
-                    <SelectTrigger size='sm' className='w-[146px]'>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value='all'>全部能力形态</SelectItem>
-                      <SelectItem value='plugin'>代码插件 (plugin)</SelectItem>
-                      <SelectItem value='agent'>智能体 (agent)</SelectItem>
-                      <SelectItem value='skill'>单项技能 (skill)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                {canManage && (
+                  />
+                </>
+              }
+              statusTabs={{
+                columnId: 'status',
+                allValue: 'all',
+                options: [
+                  { value: 'all', label: '全部', count: plugins.length },
+                  {
+                    value: 'published',
+                    label: '已上架',
+                    count: plugins.filter((p) => p.status === 'published')
+                      .length,
+                    dotColor: 'var(--success)',
+                  },
+                  {
+                    value: 'disabled',
+                    label: '已下架',
+                    count: plugins.filter((p) => p.status !== 'published')
+                      .length,
+                    dotColor: 'var(--g-400)',
+                  },
+                ],
+              }}
+            />
+
+            <DataTablePanel
+              table={catalogTable}
+              entityLabel='款插件与智能体'
+              onRefresh={() => void loadWorkspace()}
+              columnLabels={{
+                runtimeType: '形态与引擎',
+                unlockMode: '商业解锁',
+                runCreditsCost: '单次消耗',
+                activeSubscriptionCount: '活跃订阅',
+                status: '状态',
+                itemType: '能力形态',
+              }}
+              actions={
+                canManage && (
                   <Button size='sm' onClick={openCreateAgent}>
                     <Sparkles className='size-3.5' />
-                    新建零代码 PromptAgent
+                    新建智能体
                   </Button>
-                )}
-              </>
-            )}
+                )
+              }
+            />
+          </TabsContent>
 
-            {activeTab === 'categories' && (
-              <>
-                <span className='text-xs text-[var(--foreground-tertiary)]'>
-                  编排终端工作台插件市场左侧分类导航顺序与启停状态
-                </span>
-                {canManage && (
+          {/* Tab 2: 插件分类字典 */}
+          <TabsContent value='categories' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={categoryTable}
+              searchKey='catEntity'
+              searchPlaceholder='搜索分类名称或编码...'
+              extraLeft={
+                <DataTableFacetedFilter
+                  column={categoryTable.getColumn('catStatus')}
+                  title='展示状态'
+                  options={[
+                    { label: '显示中', value: 'enabled' },
+                    { label: '已隐藏', value: 'disabled' },
+                  ]}
+                />
+              }
+            />
+
+            <DataTablePanel
+              table={categoryTable}
+              entityLabel='个插件分类'
+              onRefresh={() => void loadWorkspace()}
+              actions={
+                canManage && (
                   <Button
                     size='sm'
                     onClick={() => {
@@ -425,642 +1035,83 @@ export function PluginsAndHotspotHub() {
                     <Plus className='size-3.5' />
                     新建插件分类
                   </Button>
-                )}
-              </>
-            )}
+                )
+              }
+            />
+          </TabsContent>
 
-            {activeTab === 'subscriptions' && (
-              <>
-                <div className='relative flex w-[250px] items-center'>
-                  <SearchIcon className='pointer-events-none absolute start-2.5 size-3.5 text-[var(--foreground-muted)]' />
-                  <Input
-                    size='sm'
-                    value={keyword}
-                    onChange={(e) => setKeyword(e.target.value)}
-                    placeholder='搜索 @客户账号、插件编码...'
-                    className='ps-8'
-                  />
-                </div>
-                {canGrant && (
+          {/* Tab 3: 客户订阅与手工授权 */}
+          <TabsContent value='subscriptions' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={subTable}
+              searchKey='subEntity'
+              searchPlaceholder='搜索插件名称或 @客户账号...'
+              extraLeft={
+                <DataTableFacetedFilter
+                  column={subTable.getColumn('grantSource')}
+                  title='授权来源'
+                  options={[
+                    { label: '管理员特批', value: 'admin_grant' },
+                    { label: '算力兑换', value: 'credits_exchange' },
+                  ]}
+                />
+              }
+              statusTabs={{
+                columnId: 'status',
+                allValue: 'all',
+                options: [
+                  { value: 'all', label: '全部', count: subs.length },
+                  {
+                    value: 'active',
+                    label: '生效中',
+                    count: subs.filter((s) => s.status === 'active').length,
+                    dotColor: 'var(--success)',
+                  },
+                  {
+                    value: 'revoked',
+                    label: '已吊销',
+                    count: subs.filter((s) => s.status !== 'active').length,
+                    dotColor: 'var(--g-400)',
+                  },
+                ],
+              }}
+            />
+
+            <DataTablePanel
+              table={subTable}
+              entityLabel='条客户订阅记录'
+              onRefresh={() => void loadWorkspace()}
+              actions={
+                canGrant && (
                   <Button size='sm' onClick={() => setGrantOpen(true)}>
                     <UserPlus className='size-3.5' />
-                    手工授权客户插件
+                    手工授权客户
                   </Button>
-                )}
-              </>
-            )}
-
-            {activeTab === 'hotspot' && (
-              <>
-                <div className='flex items-center gap-2 text-xs text-[var(--foreground-secondary)]'>
-                  <Flame className='size-4 text-[var(--warning)]' />
-                  <span>
-                    聚合 8 大内置热搜直连源与自定义 JSON 接口源，支持单源 Top 5 实时探测与黑名单敏感词拦截
-                  </span>
-                </div>
-                {canHotspot && (
-                  <div className='flex items-center gap-2'>
-                    <Button
-                      variant='outline'
-                      size='sm'
-                      onClick={() => {
-                        setSrcCode('')
-                        setSrcName('')
-                        setSrcUrl('')
-                        setSrcModalOpen(true)
-                      }}
-                    >
-                      <Plus className='size-3.5' />
-                      接入自定义 JSON 源
-                    </Button>
-                    <Button
-                      size='sm'
-                      loading={crawlingAll}
-                      onClick={async () => {
-                        setCrawlingAll(true)
-                        try {
-                          const r =
-                            await pluginsAdminService.crawlAllHotTopics()
-                          appMessage.success(
-                            `已抓取 ${r.crawledSources} 个启用信源，入库 ${r.totalItems} 条热榜（黑名单拦截 ${r.blockedItems} 条）`
-                          )
-                          await loadWorkspace()
-                        } catch (err) {
-                          notifyAdminError(err, '全量抓榜失败')
-                        } finally {
-                          setCrawlingAll(false)
-                        }
-                      }}
-                    >
-                      <RefreshCw className='size-3.5' />
-                      立即全量采集热榜
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* 下卡：按激活 Tab 渲染业务工作台 */}
-        {activeTab === 'catalog' && (
-          <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>插件 / 智能体名称与编码</TableHead>
-                  <TableHead>运行形态 / 分类</TableHead>
-                  <TableHead>商业化解锁模式与 SKU</TableHead>
-                  <TableHead className='text-end'>免费试用 / 单次算力</TableHead>
-                  <TableHead className='text-end'>活跃订阅 / 累计调用</TableHead>
-                  <TableHead className='ps-5'>状态</TableHead>
-                  <TableHead className='text-end'>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {plugins.map((plg) => (
-                  <TableRow key={plg.code}>
-                    <TableCell>
-                      <div className='flex items-center gap-1.5'>
-                        <span className='text-[13px] font-medium text-foreground'>
-                          {plg.name}
-                        </span>
-                        {plg.isFeatured && (
-                          <Badge variant='primary'>精选</Badge>
-                        )}
-                      </div>
-                      <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                        {plg.code} · v{plg.version}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className='flex items-center gap-1.5'>
-                        <Badge
-                          variant={
-                            plg.runtimeType === 'code_plugin'
-                              ? 'warning'
-                              : 'info'
-                          }
-                        >
-                          {plg.runtimeType === 'code_plugin'
-                            ? '内置代码插件'
-                            : 'PromptAgent'}
-                        </Badge>
-                        <span className='text-xs text-[var(--foreground-secondary)]'>
-                          {plg.categoryName}
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-xs'>
-                      <div className='font-medium text-foreground'>
-                        {plg.unlockMode}
-                      </div>
-                      <div className='font-mono text-[var(--foreground-tertiary)] tabular-nums'>
-                        {plg.skus.length > 0
-                          ? `${plg.skus.length} 档 SKU（${plg.skus[0]!.creditsCost} 算力起）`
-                          : '无独立周期 SKU'}
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-end font-mono text-xs tabular-nums'>
-                      <div>试用 {plg.trialUses} 次</div>
-                      <div className='text-[var(--foreground-tertiary)]'>
-                        运行 {plg.runCreditsCost} 点/次
-                      </div>
-                    </TableCell>
-                    <TableCell className='text-end font-mono text-xs tabular-nums'>
-                      <div className='font-medium text-foreground'>
-                        {plg.activeSubscriptionCount} 家在用
-                      </div>
-                      <div className='text-[var(--foreground-muted)]'>
-                        调用 {plg.useCount.toLocaleString()}
-                      </div>
-                    </TableCell>
-                    <TableCell className='ps-5'>
-                      <StatusBadge
-                        tone={
-                          plg.status === 'published' ? 'success' : 'neutral'
-                        }
-                        label={plg.status === 'published' ? '已上架' : '已下架'}
-                      />
-                    </TableCell>
-                    <TableCell className='text-end'>
-                      <div className='flex items-center justify-end gap-1'>
-                        <Button
-                          variant='outline'
-                          size='xs'
-                          onClick={() => openEditPlugin(plg)}
-                        >
-                          <Edit3 className='size-3.5' />
-                          编排
-                        </Button>
-                        {canManage &&
-                          (plg.runtimeType === 'code_plugin' ? (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <span tabIndex={0} className='inline-flex'>
-                                  <Button
-                                    variant='ghost'
-                                    size='icon-xs'
-                                    disabled
-                                    aria-label='内置代码插件禁删'
-                                  >
-                                    <Trash2 className='size-3.5' />
-                                  </Button>
-                                </span>
-                              </TooltipTrigger>
-                              <TooltipContent className='max-w-[240px]'>
-                                内置代码插件 (code_plugin) 与服务端执行器绑定，仅允许下架停用，禁止物理删除。
-                              </TooltipContent>
-                            </Tooltip>
-                          ) : (
-                            <Popconfirm
-                              variant='destructive'
-                              title={`删除声明式智能体「${plg.name}」？`}
-                              onConfirm={async () => {
-                                await pluginsAdminService.remove(plg.code)
-                                appMessage.success('已删除声明式智能体')
-                                await loadWorkspace()
-                              }}
-                            >
-                              <Button
-                                variant='ghost'
-                                size='icon-xs'
-                                aria-label='删除智能体'
-                                className='text-[var(--danger-fg)]'
-                              >
-                                <Trash2 className='size-3.5' />
-                              </Button>
-                            </Popconfirm>
-                          ))}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-
-        {activeTab === 'categories' && (
-          <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>分类名称</TableHead>
-                  <TableHead>唯一编码</TableHead>
-                  <TableHead className='text-end'>排序权重</TableHead>
-                  <TableHead className='text-end'>挂载插件数</TableHead>
-                  <TableHead className='ps-5'>状态</TableHead>
-                  <TableHead className='text-end'>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {categories.map((cat) => (
-                  <TableRow key={cat.id}>
-                    <TableCell className='font-medium text-foreground'>
-                      {cat.name}
-                    </TableCell>
-                    <TableCell className='font-mono text-xs'>
-                      {cat.code}
-                    </TableCell>
-                    <TableCell className='text-end font-mono tabular-nums'>
-                      {cat.sort}
-                    </TableCell>
-                    <TableCell className='text-end font-mono tabular-nums'>
-                      {cat.pluginCount}
-                    </TableCell>
-                    <TableCell className='ps-5'>
-                      <StatusBadge
-                        tone={cat.enabled ? 'success' : 'neutral'}
-                        label={cat.enabled ? '启用' : '隐藏'}
-                      />
-                    </TableCell>
-                    <TableCell className='text-end'>
-                      <div className='flex items-center justify-end gap-1'>
-                        <Button
-                          variant='outline'
-                          size='xs'
-                          onClick={() => {
-                            setCatId(cat.id)
-                            setCatCode(cat.code)
-                            setCatName(cat.name)
-                            setCatSort(cat.sort)
-                            setCatModalOpen(true)
-                          }}
-                        >
-                          编辑
-                        </Button>
-                        {canManage &&
-                          (cat.pluginCount > 0 ? (
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <span tabIndex={0} className='inline-flex'>
-                                  <Button
-                                    variant='ghost'
-                                    size='icon-xs'
-                                    disabled
-                                    aria-label='非空分类禁删'
-                                  >
-                                    <Trash2 className='size-3.5' />
-                                  </Button>
-                                </span>
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                分类下挂载 {cat.pluginCount} 个插件，禁止删除
-                              </TooltipContent>
-                            </Tooltip>
-                          ) : (
-                            <Popconfirm
-                              variant='destructive'
-                              title={`删除空分类「${cat.name}」？`}
-                              onConfirm={async () => {
-                                await pluginsAdminService.deleteCategory(cat.id)
-                                appMessage.success('空分类已删除')
-                                await loadWorkspace()
-                              }}
-                            >
-                              <Button
-                                variant='ghost'
-                                size='icon-xs'
-                                aria-label='删除分类'
-                                className='text-[var(--danger-fg)]'
-                              >
-                                <Trash2 className='size-3.5' />
-                              </Button>
-                            </Popconfirm>
-                          ))}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-
-        {activeTab === 'subscriptions' && (
-          <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>终端客户账号</TableHead>
-                  <TableHead>解锁插件 / 智能体</TableHead>
-                  <TableHead>授权来源与规格</TableHead>
-                  <TableHead>开通与到期时间</TableHead>
-                  <TableHead>当前状态</TableHead>
-                  <TableHead className='text-end'>操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {subs.map((sub) => (
-                  <TableRow key={sub.id}>
-                    <TableCell>
-                      <div className='font-mono text-xs font-medium'>
-                        @{sub.username}
-                      </div>
-                      <div className='font-mono text-[11px] text-[var(--foreground-muted)]'>
-                        {sub.phone || '-'}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className='text-[13px] font-medium text-foreground'>
-                        {sub.pluginName || sub.pluginCode}
-                      </div>
-                      <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                        {sub.pluginCode}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant='primary'>{sub.grantSource}</Badge>
-                      {sub.skuCode && (
-                        <span className='ms-1.5 font-mono text-xs text-[var(--foreground-tertiary)]'>
-                          ({sub.skuCode})
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className='font-mono text-xs tabular-nums'>
-                      <div>开：{sub.unlockedAt.slice(0, 10)}</div>
-                      <div className='text-[var(--foreground-tertiary)]'>
-                        止：{sub.expiresAt ? sub.expiresAt.slice(0, 10) : '永久有效'}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <StatusBadge
-                        tone={sub.status === 'active' ? 'success' : 'danger'}
-                        label={sub.status}
-                      />
-                    </TableCell>
-                    <TableCell className='text-end'>
-                      {canGrant && sub.status === 'active' && (
-                        <Popconfirm
-                          variant='destructive'
-                          title={`吊销 @${sub.username} 的插件授权？`}
-                          onConfirm={async () => {
-                            await pluginsAdminService.revokeSubscription(
-                              sub.userId,
-                              sub.pluginCode
-                            )
-                            appMessage.success('已吊销该客户插件授权')
-                            await loadWorkspace()
-                          }}
-                        >
-                          <Button
-                            variant='ghost'
-                            size='xs'
-                            className='text-[var(--danger-fg)]'
-                          >
-                            <ShieldBan className='size-3.5' />
-                            吊销
-                          </Button>
-                        </Popconfirm>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        )}
-
-        {activeTab === 'hotspot' && (
-          <div className='space-y-3.5'>
-            {/* 1. 热点信源列表 */}
-            <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>榜单信源名称与标识</TableHead>
-                    <TableHead>抓取模式与端点</TableHead>
-                    <TableHead className='text-end'>上次采集条数 / 拦截</TableHead>
-                    <TableHead className='ps-5'>最近成功时间</TableHead>
-                    <TableHead>启用状态</TableHead>
-                    <TableHead className='text-end'>实时探测操作</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {hotSources.map((src) => (
-                    <TableRow key={src.source}>
-                      <TableCell>
-                        <div className='flex items-center gap-1.5'>
-                          <span className='text-[13px] font-medium text-foreground'>
-                            {src.name}
-                          </span>
-                          <Badge
-                            variant={src.isNative ? 'primary' : 'info'}
-                          >
-                            {src.isNative ? '内置原生源' : '自定义 JSON'}
-                          </Badge>
-                        </div>
-                        <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                          {src.source}
-                        </div>
-                      </TableCell>
-                      <TableCell className='font-mono text-xs text-[var(--foreground-secondary)]'>
-                        {src.isNative ? src.nativeEndpointHint : src.customUrl}
-                      </TableCell>
-                      <TableCell className='text-end font-mono text-xs tabular-nums'>
-                        <span>{src.lastItemCount} 条</span>
-                        {src.lastBlockedCount > 0 && (
-                          <span className='ms-1 text-[var(--warning-fg)]'>
-                            (滤 {src.lastBlockedCount})
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell className='ps-5 font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
-                        {src.lastSuccessAt || '-'} ({src.lastDurationMs}ms)
-                      </TableCell>
-                      <TableCell>
-                        <Switch
-                          checked={src.enabled}
-                          disabled={!canHotspot}
-                          onCheckedChange={async (checked) => {
-                            await pluginsAdminService.updateHotTopicSource(
-                              src.source,
-                              { enabled: checked }
-                            )
-                            appMessage.success(
-                              `${src.name} 已${checked ? '启用' : '停用'}`
-                            )
-                            await loadWorkspace()
-                          }}
-                        />
-                      </TableCell>
-                      <TableCell className='text-end'>
-                        <div className='flex items-center justify-end gap-1'>
-                          <Button
-                            variant='outline'
-                            size='xs'
-                            onClick={async () => {
-                              try {
-                                const res =
-                                  await pluginsAdminService.testHotTopicSource(
-                                    src.source
-                                  )
-                                setProbeResult(res)
-                              } catch (err) {
-                                notifyAdminError(err, '探测信源失败')
-                              }
-                            }}
-                          >
-                            <Play className='size-3' />
-                            探测 Top 5
-                          </Button>
-                          {!src.isNative && canHotspot && (
-                            <Popconfirm
-                              variant='destructive'
-                              title={`删除自定义信源「${src.name}」？`}
-                              onConfirm={async () => {
-                                await pluginsAdminService.deleteCustomHotTopicSource(
-                                  src.source
-                                )
-                                appMessage.success('自定义热点源已删除')
-                                await loadWorkspace()
-                              }}
-                            >
-                              <Button
-                                variant='ghost'
-                                size='icon-xs'
-                                aria-label='删除自定义信源'
-                                className='text-[var(--danger-fg)]'
-                              >
-                                <Trash2 className='size-3.5' />
-                              </Button>
-                            </Popconfirm>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-
-            {/* 2. 全局风控黑名单与匹配冷却设置 + 最近抓榜日志 */}
-            <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-2'>
-              <div className='space-y-3.5 rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)]'>
-                <div className='text-[14px] font-medium text-[var(--foreground-strong)]'>
-                  热点雷达全局黑名单与 AI 匹配频控参数
-                </div>
-                <div className='space-y-1.5'>
-                  <Label>全网话题过滤黑名单词库（命中即屏蔽不推给客户）</Label>
-                  <TagInput
-                    value={hotSettings.blacklistKeywords}
-                    onChange={(next) =>
-                      setHotSettings((prev) => ({
-                        ...prev,
-                        blacklistKeywords: next,
-                      }))
-                    }
-                    maxTags={50}
-                  />
-                </div>
-                <div className='grid grid-cols-2 gap-3'>
-                  <div className='space-y-1.5'>
-                    <Label>单客户匹配冷却秒数</Label>
-                    <NumberStepper
-                      size='sm'
-                      value={hotSettings.matchCooldownSeconds}
-                      onChange={(n) =>
-                        setHotSettings((p) => ({
-                          ...p,
-                          matchCooldownSeconds: n,
-                        }))
-                      }
-                      min={10}
-                      max={3600}
-                      step={30}
-                    />
-                  </div>
-                  <div className='space-y-1.5'>
-                    <Label>单客户每日最大匹配次数</Label>
-                    <NumberStepper
-                      size='sm'
-                      value={hotSettings.dailyMatchLimit}
-                      onChange={(n) =>
-                        setHotSettings((p) => ({ ...p, dailyMatchLimit: n }))
-                      }
-                      min={1}
-                      max={500}
-                    />
-                  </div>
-                </div>
-                {canHotspot && (
-                  <div className='flex justify-end'>
-                    <Button
-                      size='sm'
-                      onClick={async () => {
-                        await pluginsAdminService.saveHotTopicSettings(
-                          hotSettings
-                        )
-                        appMessage.success('热点雷达风控设置已保存')
-                      }}
-                    >
-                      <Save className='size-3.5' />
-                      保存风控设置
-                    </Button>
-                  </div>
-                )}
-              </div>
-
-              <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-                <div className='border-b border-[var(--row-border)] px-4 py-3 text-[14px] font-medium text-[var(--foreground-strong)]'>
-                  最近采集批次执行日志
-                </div>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>信源</TableHead>
-                      <TableHead className='text-end'>入库 / 耗时</TableHead>
-                      <TableHead className='ps-5'>状态与时间</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {hotLogs.slice(0, 6).map((lg) => (
-                      <TableRow key={lg.id}>
-                        <TableCell className='text-xs font-medium'>
-                          {lg.sourceName}
-                        </TableCell>
-                        <TableCell className='text-end font-mono text-xs tabular-nums'>
-                          {lg.itemCount} 条 · {lg.durationMs}ms
-                        </TableCell>
-                        <TableCell className='ps-5 font-mono text-xs tabular-nums'>
-                          <StatusBadge
-                            tone={lg.ok ? 'success' : 'danger'}
-                            label={
-                              lg.ok
-                                ? lg.createdAt.slice(11)
-                                : lg.errorMessage || '失败'
-                            }
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </div>
-          </div>
-        )}
+                )
+              }
+            />
+          </TabsContent>
+        </Tabs>
       </Main>
 
-      {/* 720px 零代码 PromptAgent 与插件编排抽屉 */}
+      {/* 720px 零代码智能体与插件编排抽屉 */}
       <Sheet open={agentSheetOpen} onOpenChange={setAgentSheetOpen}>
         <SheetContent size='lg'>
           <SheetHeader>
             <SheetTitle>
               {isCreatingPlugin
-                ? '新建零代码声明式智能体 (PromptAgent)'
-                : `编排技能插件 · ${agName}`}
+                ? '新建声明式行业智能体'
+                : `配置插件与智能体 · ${agName}`}
             </SheetTitle>
             <SheetDescription>
-              无需改动客户端代码，通过声明输入表单字段与带 <code className='font-mono'>{`{地址}`}</code> 的提示词模板即时上架客户端。
+              通过声明输入表单变量与包含受保护 <code className='font-mono'>{`{地址}`}</code> 的提示词模板即时发布至客户端市场。
             </SheetDescription>
           </SheetHeader>
 
           <div className='flex-1 space-y-4 overflow-y-auto p-5'>
             <div className='grid grid-cols-1 gap-3.5 sm:grid-cols-2'>
               <div className='space-y-1.5'>
-                <Label>插件唯一标识 (code)</Label>
+                <Label>唯一英文编码</Label>
                 <Input
                   value={agCode}
                   disabled={!isCreatingPlugin}
@@ -1070,7 +1121,7 @@ export function PluginsAndHotspotHub() {
                 />
               </div>
               <div className='space-y-1.5'>
-                <Label>显示名称</Label>
+                <Label>能力显示名称</Label>
                 <Input
                   value={agName}
                   onChange={(e) => setAgName(e.target.value)}
@@ -1093,7 +1144,7 @@ export function PluginsAndHotspotHub() {
                 </Select>
               </div>
               <div className='space-y-1.5'>
-                <Label>商业化解锁模式</Label>
+                <Label>商业解锁模式</Label>
                 <Select
                   value={agUnlockMode}
                   onValueChange={(v) => setAgUnlockMode(v as PluginUnlockMode)}
@@ -1102,21 +1153,17 @@ export function PluginsAndHotspotHub() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value='free'>全员免费开放 (free)</SelectItem>
-                    <SelectItem value='plan_included'>
-                      随付费套餐内置 (plan_included)
-                    </SelectItem>
+                    <SelectItem value='free'>全员免费开放</SelectItem>
+                    <SelectItem value='plan_included'>随付费套餐内含</SelectItem>
                     <SelectItem value='credits_unlock'>
-                      算力兑换周期订阅 (credits_unlock)
+                      多规格算力兑换订阅
                     </SelectItem>
-                    <SelectItem value='admin_grant'>
-                      仅管理员特批开通 (admin_grant)
-                    </SelectItem>
+                    <SelectItem value='admin_grant'>仅管理员特批开通</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className='space-y-1.5'>
-                <Label>未解锁客户免费试用次数</Label>
+                <Label>未解锁免费试用次数</Label>
                 <NumberStepper
                   size='sm'
                   value={agTrialUses}
@@ -1126,7 +1173,7 @@ export function PluginsAndHotspotHub() {
                 />
               </div>
               <div className='space-y-1.5'>
-                <Label>单次执行基准算力提示</Label>
+                <Label>单次执行消耗算力</Label>
                 <NumberStepper
                   size='sm'
                   value={agRunCredits}
@@ -1136,7 +1183,7 @@ export function PluginsAndHotspotHub() {
                 />
               </div>
               <div className='space-y-1.5 sm:col-span-2'>
-                <Label>一句话价值摘要</Label>
+                <Label>一句话价值简介</Label>
                 <Input
                   value={agSummary}
                   onChange={(e) => setAgSummary(e.target.value)}
@@ -1144,11 +1191,10 @@ export function PluginsAndHotspotHub() {
               </div>
             </div>
 
-            {/* 多规格 SKU 编辑器 */}
             <div className='space-y-2 rounded-[10px] border border-[var(--surface-border)] p-3.5'>
               <div className='flex items-center justify-between'>
                 <span className='text-xs font-medium text-[var(--foreground-strong)]'>
-                  周期订阅 SKU 规格列表
+                  周期订阅规格列表
                 </span>
                 <Button
                   type='button'
@@ -1168,7 +1214,7 @@ export function PluginsAndHotspotHub() {
                   }
                 >
                   <Plus className='size-3' />
-                  添加 SKU
+                  添加规格
                 </Button>
               </div>
               {agSkus.map((sku, idx) => (
@@ -1234,11 +1280,10 @@ export function PluginsAndHotspotHub() {
 
             {agRuntimeType === 'prompt_agent' && (
               <>
-                {/* 动态表单字段编排 */}
                 <div className='space-y-2 rounded-[10px] border border-[var(--surface-border)] p-3.5'>
                   <div className='flex items-center justify-between'>
                     <span className='text-xs font-medium text-[var(--foreground-strong)]'>
-                      客户端动态输入表单字段 (inputFields)
+                      客户端动态输入表单字段
                     </span>
                     <Button
                       type='button'
@@ -1249,7 +1294,7 @@ export function PluginsAndHotspotHub() {
                           ...prev,
                           {
                             key: `field_${prev.length + 1}`,
-                            label: '补充背景参数',
+                            label: '补充业务参数',
                             type: 'text',
                             required: false,
                           },
@@ -1275,7 +1320,7 @@ export function PluginsAndHotspotHub() {
                             )
                           )
                         }
-                        placeholder='变量键 key'
+                        placeholder='变量名'
                         className='font-mono'
                       />
                       <Input
@@ -1288,7 +1333,7 @@ export function PluginsAndHotspotHub() {
                             )
                           )
                         }
-                        placeholder='表单标签'
+                        placeholder='显示标签'
                       />
                       <Select
                         value={fld.type}
@@ -1309,11 +1354,9 @@ export function PluginsAndHotspotHub() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value='text'>单行输入 (text)</SelectItem>
-                          <SelectItem value='textarea'>
-                            多行文本 (textarea)
-                          </SelectItem>
-                          <SelectItem value='select'>下拉选择 (select)</SelectItem>
+                          <SelectItem value='text'>单行输入</SelectItem>
+                          <SelectItem value='textarea'>多行文本</SelectItem>
+                          <SelectItem value='select'>下拉单选</SelectItem>
                         </SelectContent>
                       </Select>
                       <Button
@@ -1333,7 +1376,7 @@ export function PluginsAndHotspotHub() {
                 </div>
 
                 <div className='space-y-1.5'>
-                  <Label>System Prompt 角色系统设定</Label>
+                  <Label>角色系统提示词设定</Label>
                   <Textarea
                     rows={2}
                     value={agSystemPrompt}
@@ -1343,7 +1386,8 @@ export function PluginsAndHotspotHub() {
 
                 <div className='space-y-1.5'>
                   <Label>
-                    User Prompt 模板（自动关联上方表单变量与受保护 <code className='font-mono'>{`{地址}`}</code> 插槽）
+                    业务指令模板（支持点击插入上方表单变量及受保护{' '}
+                    <code className='font-mono'>{`{地址}`}</code> 占位符）
                   </Label>
                   <PromptSlotEditor
                     value={agUserPrompt}
@@ -1356,7 +1400,7 @@ export function PluginsAndHotspotHub() {
             )}
 
             <div className='flex items-center justify-between rounded-[8px] border border-[var(--row-border)] px-3.5 py-2.5 text-xs'>
-              <span className='font-medium'>上架发布状态</span>
+              <span className='font-medium'>客户端市场上架状态</span>
               <Switch
                 checked={agStatus === 'published'}
                 onCheckedChange={(v) =>
@@ -1384,49 +1428,6 @@ export function PluginsAndHotspotHub() {
               </Button>
             )}
           </SheetFooter>
-        </SheetContent>
-      </Sheet>
-
-      {/* 360px 单源实时探测 Top 5 预览抽屉 */}
-      <Sheet
-        open={Boolean(probeResult)}
-        onOpenChange={(op) => !op && setProbeResult(null)}
-      >
-        <SheetContent size='md'>
-          <SheetHeader>
-            <SheetTitle>信源实时抓榜探测 · {probeResult?.name}</SheetTitle>
-            <SheetDescription className='font-mono'>
-              耗时 {probeResult?.durationMs}ms · 共解析 {probeResult?.totalCount} 条（黑名单命中{' '}
-              {probeResult?.blockedCount} 条）
-            </SheetDescription>
-          </SheetHeader>
-          {probeResult && (
-            <div className='flex-1 space-y-2.5 overflow-y-auto p-5'>
-              {probeResult.preview.map((item) => (
-                <div
-                  key={item.rankNo}
-                  className='rounded-[8px] border border-[var(--surface-border)] p-3 text-xs'
-                >
-                  <div className='flex items-center justify-between gap-2'>
-                    <Badge variant={item.isBlocked ? 'danger' : 'primary'}>
-                      TOP {item.rankNo}
-                    </Badge>
-                    <span className='font-mono text-[var(--foreground-tertiary)] tabular-nums'>
-                      热度 {item.hotText || '-'}
-                    </span>
-                  </div>
-                  <div className='mt-1.5 leading-5 font-medium text-foreground'>
-                    {item.title}
-                  </div>
-                  {item.isBlocked && (
-                    <div className='mt-1 text-[11px] text-[var(--danger-fg)]'>
-                      命中全局黑名单敏感词，已自动拦截不进入客户推荐池
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
         </SheetContent>
       </Sheet>
 
@@ -1495,14 +1496,14 @@ export function PluginsAndHotspotHub() {
       <Dialog open={grantOpen} onOpenChange={setGrantOpen}>
         <DialogContent size='sm'>
           <DialogHeader>
-            <DialogTitle>手工特批授权客户解锁插件</DialogTitle>
+            <DialogTitle>手工授权客户解锁插件</DialogTitle>
             <DialogDescription>
-              POST /api/system/plugins/subscriptions/grant
+              为指定企业客户直接开通插件或智能体使用权，授权记录同步写入安全审计台账。
             </DialogDescription>
           </DialogHeader>
           <div className='space-y-3'>
             <div className='space-y-1.5'>
-              <Label>目标客户</Label>
+              <Label>目标企业客户</Label>
               <Select
                 value={String(grantUserId)}
                 onValueChange={(v) => setGrantUserId(Number(v))}
@@ -1513,7 +1514,7 @@ export function PluginsAndHotspotHub() {
                 <SelectContent>
                   {users.map((u) => (
                     <SelectItem key={u.id} value={String(u.id)}>
-                      @{u.username}（{u.companyName || '-'}）
+                      {u.companyName || `@${u.username}`} (@{u.username})
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -1538,7 +1539,7 @@ export function PluginsAndHotspotHub() {
               </Select>
             </div>
             <div className='space-y-1.5'>
-              <Label>授权有效天数（0 表示永久有效）</Label>
+              <Label>授权有效天数（0 表示长期有效）</Label>
               <NumberStepper
                 size='sm'
                 value={grantDays}
@@ -1571,71 +1572,6 @@ export function PluginsAndHotspotHub() {
               }}
             >
               确认授权
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* 新增自定义 JSON 热点源弹窗 */}
-      <Dialog open={srcModalOpen} onOpenChange={setSrcModalOpen}>
-        <DialogContent size='sm'>
-          <DialogHeader>
-            <DialogTitle>接入自定义 JSON 热点榜单源</DialogTitle>
-          </DialogHeader>
-          <div className='space-y-3'>
-            <div className='space-y-1.5'>
-              <Label>信源唯一英文标识</Label>
-              <Input
-                value={srcCode}
-                onChange={(e) => setSrcCode(e.target.value)}
-                placeholder='custom_machinery_news'
-                className='font-mono'
-              />
-            </div>
-            <div className='space-y-1.5'>
-              <Label>榜单显示名称</Label>
-              <Input
-                value={srcName}
-                onChange={(e) => setSrcName(e.target.value)}
-                placeholder='中国机床工业协会快讯榜'
-              />
-            </div>
-            <div className='space-y-1.5'>
-              <Label>JSON 接口 URL</Label>
-              <Input
-                value={srcUrl}
-                onChange={(e) => setSrcUrl(e.target.value)}
-                placeholder='https://api.example.com/hot.json'
-                className='font-mono'
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant='outline'
-              size='sm'
-              onClick={() => setSrcModalOpen(false)}
-            >
-              取消
-            </Button>
-            <Button
-              size='sm'
-              onClick={async () => {
-                try {
-                  await pluginsAdminService.createCustomHotTopicSource({
-                    source: srcCode,
-                    name: srcName,
-                    customUrl: srcUrl,
-                  })
-                  appMessage.success('自定义热点源已添加')
-                  setSrcModalOpen(false)
-                  await loadWorkspace()
-                } catch (err) {
-                  notifyAdminError(err, '添加自定义热点源失败')
-                }
-              }}
-            >
-              确认接入
             </Button>
           </DialogFooter>
         </DialogContent>

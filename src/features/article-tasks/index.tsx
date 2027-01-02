@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { type ColumnDef, useTable } from '@tanstack/react-table'
 import {
-  AlertTriangle,
   Eye,
-  Info,
   Laptop,
+  MoreHorizontal,
   PauseCircle,
-  Search as SearchIcon,
   Server,
+  ShieldAlert,
   SlidersHorizontal,
   StopCircle,
-  X,
 } from 'lucide-react'
 import {
   type AdminPlatformAccountItem,
@@ -18,9 +17,13 @@ import {
   type AdminSelfMediaTaskItem,
   type AdminWebsiteTaskDetail,
   type AdminWebsiteTaskItem,
-  type ArticleTaskSummary,
 } from '@/contracts/admin-dto'
 import { appMessage } from '@/lib/feedback'
+import {
+  extractAvatarChar,
+  formatDateTime,
+  formatRelativeTime,
+} from '@/lib/formatters'
 import { getPlatformIcon, getPlatformName } from '@/lib/platform-icons'
 import {
   notifyAdminError,
@@ -28,30 +31,36 @@ import {
   useHasAdminPerm,
 } from '@/services/admin'
 import { NumberStepper } from '@/components/biz'
-import { DataTableStatusTabs } from '@/components/data-table'
+import {
+  DataTableColumnHeader,
+  DataTableFacetedFilter,
+  type DataTableFeatures,
+  dataTableFeatures,
+  DataTableFilterCard,
+  DataTablePanel,
+} from '@/components/data-table'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
-import { Badge, StatusBadge } from '@/components/ui/badge'
+import { Badge, StatusBadge, type StatusTone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
 } from '@/components/ui/hover-card'
-import { Input } from '@/components/ui/input'
-import { Popconfirm } from '@/components/ui/popconfirm'
 import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Progress } from '@/components/ui/progress'
 import {
   Sheet,
   SheetContent,
@@ -60,15 +69,12 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 
 const QUEUE_STATE_LABELS: Record<string, string> = {
   pending_generate: '待 AI 生成',
@@ -80,7 +86,24 @@ const QUEUE_STATE_LABELS: Record<string, string> = {
   generate_failed: '生成失败',
   publish_failed: '推送失败',
   cancelled: '已终止取消',
-  unknown: '响应未决(防重锁定)',
+  unknown: '响应未决 (防重保护)',
+}
+
+const TASK_STATUS_META: Record<string, { label: string; tone: StatusTone }> = {
+  running: { label: '执行中', tone: 'info' },
+  paused: { label: '已暂停', tone: 'warning' },
+  finished: { label: '已完成', tone: 'success' },
+  stopped: { label: '已终止', tone: 'neutral' },
+  cancelled: { label: '已终止', tone: 'neutral' },
+}
+
+function shortCustomerLabel(companyName: string | null, username: string) {
+  if (companyName && companyName.trim()) {
+    return companyName
+      .trim()
+      .replace(/(股份有限公司|有限责任公司|有限公司)$/, '')
+  }
+  return `@${username}`
 }
 
 export function ArticleTasksMonitor() {
@@ -89,29 +112,9 @@ export function ArticleTasksMonitor() {
   const canControl = useHasAdminPerm('system:article-tasks:control')
 
   const activeTab = search.tab || 'self-media'
-  const [keyword, setKeyword] = useState('')
-  const [statusFilter, setStatusFilter] = useState(search.status || 'all')
-  const [channelFilter, setChannelFilter] = useState<string>(
-    search.channel || 'all'
-  )
-  const [platformFilter, setPlatformFilter] = useState<string>('all')
 
   const [smList, setSmList] = useState<AdminSelfMediaTaskItem[]>([])
-  const [smSummary, setSmSummary] = useState<ArticleTaskSummary>({
-    total: 0,
-    running: 0,
-    paused: 0,
-    finished: 0,
-    stopped: 0,
-  })
   const [webList, setWebList] = useState<AdminWebsiteTaskItem[]>([])
-  const [webSummary, setWebSummary] = useState<ArticleTaskSummary>({
-    total: 0,
-    running: 0,
-    paused: 0,
-    finished: 0,
-    stopped: 0,
-  })
   const [accList, setAccList] = useState<AdminPlatformAccountItem[]>([])
 
   const [smDetail, setSmDetail] = useState<AdminSelfMediaTaskDetail | null>(
@@ -121,50 +124,26 @@ export function ArticleTasksMonitor() {
     null
   )
 
-  const loadData = useCallback(async () => {
+  const loadAll = useCallback(async () => {
     try {
-      if (activeTab === 'self-media') {
-        const res = await tasksAdminService.listSelfMedia({
-          keyword,
-          status: statusFilter === 'all' ? undefined : statusFilter,
-          platform: platformFilter === 'all' ? undefined : platformFilter,
-          page: 1,
-          pageSize: 100,
-        })
-        setSmList(res.list)
-        setSmSummary(res.summary)
-      } else if (activeTab === 'website') {
-        const res = await tasksAdminService.listWebsite({
-          keyword,
-          status: statusFilter === 'all' ? undefined : statusFilter,
-          channel: channelFilter === 'all' ? undefined : channelFilter,
-          page: 1,
-          pageSize: 100,
-        })
-        setWebList(res.list)
-        setWebSummary(res.summary)
-      } else {
-        const res = await tasksAdminService.listAccounts({
-          keyword,
-          platform: platformFilter === 'all' ? undefined : platformFilter,
-          authStatus: statusFilter === 'all' ? undefined : statusFilter,
-          page: 1,
-          pageSize: 100,
-        })
-        setAccList(res.list)
-      }
+      const [smRes, webRes, accRes] = await Promise.all([
+        tasksAdminService.listSelfMedia({ page: 1, pageSize: 100 }),
+        tasksAdminService.listWebsite({ page: 1, pageSize: 100 }),
+        tasksAdminService.listAccounts({ page: 1, pageSize: 100 }),
+      ])
+      setSmList(smRes.list)
+      setWebList(webRes.list)
+      setAccList(accRes.list)
     } catch (err) {
       notifyAdminError(err, '加载文章任务监控数据失败')
     }
-  }, [activeTab, channelFilter, keyword, platformFilter, statusFilter])
+  }, [])
 
   useEffect(() => {
-    void loadData()
-  }, [loadData])
+    void loadAll()
+  }, [loadAll])
 
   const switchTab = (next: 'self-media' | 'website' | 'accounts') => {
-    setStatusFilter('all')
-    setKeyword('')
     void navigate({
       to: '/article-tasks',
       search: { tab: next },
@@ -172,626 +151,1049 @@ export function ArticleTasksMonitor() {
     })
   }
 
+  /* ==================== Tab 1: 自媒体分发任务 7 列单行化 ==================== */
+  const smColumns = useMemo<
+    ColumnDef<DataTableFeatures, AdminSelfMediaTaskItem>[]
+  >(
+    () => [
+      {
+        id: 'taskEntity',
+        accessorFn: (r) =>
+          `${r.name} ${r.taskUid} ${r.username} ${r.companyName || ''}`,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='任务名称 / 单号' />
+        ),
+        cell: ({ row }) => {
+          const t = row.original
+          return (
+            <div className='flex max-w-[268px] min-w-[210px] items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {extractAvatarChar(t.name, '媒')}
+              </span>
+              <div className='flex min-w-0 flex-col gap-0.5'>
+                <button
+                  type='button'
+                  onClick={async () => {
+                    try {
+                      const d = await tasksAdminService.getSelfMediaDetail(t.id)
+                      setSmDetail(d)
+                    } catch (err) {
+                      notifyAdminError(err, '获取任务详情失败')
+                    }
+                  }}
+                  className='truncate text-start text-[14px] leading-5 font-medium text-foreground underline-offset-3 hover:text-primary hover:underline'
+                >
+                  {t.name}
+                </button>
+                <div className='truncate font-mono text-xs text-[var(--foreground-muted)] tabular-nums'>
+                  {t.taskUid} · {t.modelPool.label}
+                </div>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        id: 'customer',
+        accessorFn: (r) => shortCustomerLabel(r.companyName, r.username),
+        header: () => <span>归属客户</span>,
+        cell: ({ row }) => (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className='cursor-default text-[13px] whitespace-nowrap text-[var(--foreground-secondary)]'>
+                {shortCustomerLabel(
+                  row.original.companyName,
+                  row.original.username
+                )}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className='text-xs'>
+              登录账号 @{row.original.username}
+            </TooltipContent>
+          </Tooltip>
+        ),
+      },
+      {
+        id: 'platformsFilter',
+        accessorFn: (r) => r.platforms.join(','),
+        header: () => <span>目标渠道</span>,
+        cell: ({ row }) => {
+          const t = row.original
+          const leadName = getPlatformName(t.platforms[0] || 'toutiao')
+          const label =
+            t.platforms.length > 1
+              ? `${leadName}等 ${t.platforms.length} 平台`
+              : leadName
+          return (
+            <HoverCard openDelay={130}>
+              <HoverCardTrigger asChild>
+                <div className='inline-flex cursor-default items-center gap-1.5 whitespace-nowrap'>
+                  <Badge variant='info'>{label}</Badge>
+                  <span className='font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                    · {t.accountCount} 号
+                  </span>
+                </div>
+              </HoverCardTrigger>
+              <HoverCardContent className='w-52 p-3 text-xs'>
+                <div className='mb-1.5 font-medium text-[var(--foreground-strong)]'>
+                  覆盖自媒体平台
+                </div>
+                <div className='flex flex-wrap gap-1.5'>
+                  {t.platforms.map((pf) => (
+                    <Badge key={pf} variant='neutral'>
+                      {getPlatformName(pf)}
+                    </Badge>
+                  ))}
+                </div>
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+        filterFn: (row, _id, value) => {
+          if (!Array.isArray(value) || value.length === 0) return true
+          return value.some((v) => row.original.platforms.includes(String(v)))
+        },
+      },
+      {
+        id: 'progress',
+        accessorFn: (r) => r.publishedCount,
+        header: () => <span>履约进度</span>,
+        cell: ({ row }) => {
+          const t = row.original
+          const pct = Math.min(
+            100,
+            Math.round((t.publishedCount / Math.max(1, t.totalArticles)) * 100)
+          )
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <div className='inline-flex cursor-default items-center gap-2 whitespace-nowrap'>
+                  <Progress
+                    value={pct}
+                    tone={t.failedCount > 0 ? 'warning' : 'primary'}
+                    className='h-1.5 w-11'
+                  />
+                  <span className='border-b border-dashed border-[var(--foreground-muted)]/40 font-mono text-xs text-[var(--foreground-secondary)] tabular-nums'>
+                    {t.publishedCount}/{t.totalArticles} 篇
+                  </span>
+                </div>
+              </HoverCardTrigger>
+              <HoverCardContent align='start' className='w-60 p-3 text-xs'>
+                <div className='mb-1.5 border-b border-[var(--row-border)] pb-1 font-medium text-[var(--foreground-strong)]'>
+                  9 态分发队列实时分布
+                </div>
+                <dl className='space-y-1'>
+                  {Object.entries(t.queueCounts).map(([k, cnt]) => (
+                    <div key={k} className='flex justify-between'>
+                      <dt className='text-[var(--foreground-tertiary)]'>
+                        {QUEUE_STATE_LABELS[k] || k}
+                      </dt>
+                      <dd className='font-mono font-medium tabular-nums'>
+                        {cnt}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+      },
+      {
+        accessorKey: 'status',
+        header: () => <span>运行状态</span>,
+        cell: ({ row }) => {
+          const st = TASK_STATUS_META[row.original.status] || {
+            label: row.original.status,
+            tone: 'neutral' as const,
+          }
+          return (
+            <span className='whitespace-nowrap'>
+              <StatusBadge tone={st.tone} label={st.label} />
+            </span>
+          )
+        },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        accessorKey: 'createdAt',
+        header: () => <span>创建时间</span>,
+        cell: ({ row }) => (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className='cursor-default text-[13px] whitespace-nowrap text-[var(--foreground-tertiary)]'>
+                {formatRelativeTime(row.original.createdAt)}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className='text-xs'>
+              创建于 {formatDateTime(row.original.createdAt)} ·{' '}
+              {row.original.scheduleText}
+            </TooltipContent>
+          </Tooltip>
+        ),
+      },
+      {
+        id: 'modelScope',
+        accessorFn: (r) => r.modelPool.scope,
+        header: () => <span>模型池来源</span>,
+        cell: ({ row }) => (
+          <span className='text-xs whitespace-nowrap'>
+            {row.original.modelPool.label}
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const task = row.original
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={async () => {
+                  try {
+                    const d = await tasksAdminService.getSelfMediaDetail(
+                      task.id
+                    )
+                    setSmDetail(d)
+                  } catch (err) {
+                    notifyAdminError(err, '获取任务详情失败')
+                  }
+                }}
+              >
+                详情
+              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant='ghost' size='icon-xs' aria-label='更多管控'>
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-44'>
+                  <DropdownMenuItem
+                    onClick={async () => {
+                      const d = await tasksAdminService.getSelfMediaDetail(
+                        task.id
+                      )
+                      setSmDetail(d)
+                    }}
+                  >
+                    <Eye className='size-3.5' />
+                    查看子文章回执明细
+                  </DropdownMenuItem>
+                  {canControl && task.status === 'running' && (
+                    <DropdownMenuItem
+                      onClick={async () => {
+                        await tasksAdminService.controlSelfMedia(
+                          task.id,
+                          'pause'
+                        )
+                        appMessage.success(`已暂停任务「${task.name}」`)
+                        await loadAll()
+                      }}
+                    >
+                      <PauseCircle className='size-3.5' />
+                      暂停任务队列
+                    </DropdownMenuItem>
+                  )}
+                  {canControl &&
+                    (task.status === 'running' || task.status === 'paused') && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant='destructive'
+                          onClick={async () => {
+                            await tasksAdminService.controlSelfMedia(
+                              task.id,
+                              'stop'
+                            )
+                            appMessage.success(`已终止任务「${task.name}」`)
+                            await loadAll()
+                          }}
+                        >
+                          <StopCircle className='size-3.5' />
+                          终止任务
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [canControl, loadAll]
+  )
+
+  const smTable = useTable({
+    features: dataTableFeatures,
+    data: smList,
+    columns: smColumns,
+    initialState: {
+      pagination: { pageIndex: 0, pageSize: 10 },
+      columnVisibility: { modelScope: false },
+    },
+  })
+
+  /* ==================== Tab 2: 官网发布批次 7 列单行化 ==================== */
+  const webColumns = useMemo<
+    ColumnDef<DataTableFeatures, AdminWebsiteTaskItem>[]
+  >(
+    () => [
+      {
+        id: 'batchEntity',
+        accessorFn: (r) =>
+          `${r.name} ${r.batchUid} ${r.username} ${r.companyName || ''}`,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='任务名称 / 单号' />
+        ),
+        cell: ({ row }) => {
+          const b = row.original
+          return (
+            <div className='flex max-w-[268px] min-w-[210px] items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {extractAvatarChar(b.name, '站')}
+              </span>
+              <div className='flex min-w-0 flex-col gap-0.5'>
+                <button
+                  type='button'
+                  onClick={async () => {
+                    try {
+                      const d = await tasksAdminService.getWebsiteDetail(b.id)
+                      setWebDetail(d)
+                    } catch (err) {
+                      notifyAdminError(err, '获取批次详情失败')
+                    }
+                  }}
+                  className='truncate text-start text-[14px] leading-5 font-medium text-foreground underline-offset-3 hover:text-primary hover:underline'
+                >
+                  {b.name}
+                </button>
+                <div className='truncate font-mono text-xs text-[var(--foreground-muted)] tabular-nums'>
+                  {b.batchUid} · {b.modelPool.label}
+                </div>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        id: 'customer',
+        accessorFn: (r) => shortCustomerLabel(r.companyName, r.username),
+        header: () => <span>归属客户</span>,
+        cell: ({ row }) => (
+          <span className='text-[13px] whitespace-nowrap text-[var(--foreground-secondary)]'>
+            {shortCustomerLabel(
+              row.original.companyName,
+              row.original.username
+            )}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'channel',
+        header: () => <span>目标渠道</span>,
+        cell: ({ row }) => {
+          const b = row.original
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <div className='inline-flex cursor-default items-center gap-1.5 whitespace-nowrap'>
+                  {b.channel === 'server' ? (
+                    <Badge variant='primary'>
+                      <Server className='size-3' />
+                      云端直推
+                    </Badge>
+                  ) : (
+                    <Badge variant='info'>
+                      <Laptop className='size-3' />
+                      桌面执行器
+                    </Badge>
+                  )}
+                  <span className='font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                    · {b.targetCount} 站
+                  </span>
+                </div>
+              </HoverCardTrigger>
+              <HoverCardContent className='w-60 p-3 text-xs'>
+                <div className='mb-1.5 font-medium text-[var(--foreground-strong)]'>
+                  覆盖目标企业站点
+                </div>
+                <div className='space-y-1 text-[var(--foreground-secondary)]'>
+                  {b.targetNames.map((nm) => (
+                    <div key={nm}>· {nm}</div>
+                  ))}
+                </div>
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'progress',
+        accessorFn: (r) => r.publishedCount,
+        header: () => <span>履约进度</span>,
+        cell: ({ row }) => {
+          const b = row.original
+          const unknownCnt = b.queueCounts.unknown || 0
+          const pct = Math.min(
+            100,
+            Math.round(
+              (b.publishedCount / Math.max(1, b.plannedArticleCount)) * 100
+            )
+          )
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <div className='inline-flex cursor-default items-center gap-2 whitespace-nowrap'>
+                  <Progress
+                    value={pct}
+                    tone={unknownCnt > 0 ? 'warning' : 'primary'}
+                    className='h-1.5 w-11'
+                  />
+                  <span className='border-b border-dashed border-[var(--foreground-muted)]/40 font-mono text-xs text-[var(--foreground-secondary)] tabular-nums'>
+                    {b.publishedCount}/{b.plannedArticleCount} 篇
+                  </span>
+                </div>
+              </HoverCardTrigger>
+              <HoverCardContent align='start' className='w-64 p-3 text-xs'>
+                <div className='mb-1.5 border-b border-[var(--row-border)] pb-1 font-medium text-[var(--foreground-strong)]'>
+                  官网发布状态分布与防重保护
+                </div>
+                <dl className='space-y-1'>
+                  {Object.entries(b.queueCounts).map(([k, cnt]) => (
+                    <div key={k} className='flex justify-between'>
+                      <dt className='text-[var(--foreground-tertiary)]'>
+                        {QUEUE_STATE_LABELS[k] || k}
+                      </dt>
+                      <dd className='font-mono font-medium tabular-nums'>
+                        {cnt}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                {unknownCnt > 0 && (
+                  <div className='mt-2 rounded-[6px] bg-[var(--warning-bg)] px-2 py-1.5 text-[11px] text-[var(--warning-fg)]'>
+                    含 {unknownCnt} 条响应超时未决防重锁定记录，避免站点重复入库。
+                  </div>
+                )}
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+      },
+      {
+        accessorKey: 'status',
+        header: () => <span>运行状态</span>,
+        cell: ({ row }) => {
+          const st = TASK_STATUS_META[row.original.status] || {
+            label: row.original.status,
+            tone: 'neutral' as const,
+          }
+          return (
+            <span className='whitespace-nowrap'>
+              <StatusBadge tone={st.tone} label={st.label} />
+            </span>
+          )
+        },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        accessorKey: 'createdAt',
+        header: () => <span>创建时间</span>,
+        cell: ({ row }) => (
+          <span className='text-[13px] whitespace-nowrap text-[var(--foreground-tertiary)]'>
+            {formatRelativeTime(row.original.createdAt)}
+          </span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const batch = row.original
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={async () => {
+                  const d = await tasksAdminService.getWebsiteDetail(batch.id)
+                  setWebDetail(d)
+                }}
+              >
+                详情
+              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant='ghost' size='icon-xs' aria-label='更多管控'>
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-44'>
+                  <DropdownMenuItem
+                    onClick={async () => {
+                      const d = await tasksAdminService.getWebsiteDetail(
+                        batch.id
+                      )
+                      setWebDetail(d)
+                    }}
+                  >
+                    <Eye className='size-3.5' />
+                    查看批次文章回执
+                  </DropdownMenuItem>
+                  {canControl && batch.status === 'running' && (
+                    <DropdownMenuItem
+                      onClick={async () => {
+                        await tasksAdminService.controlWebsite(
+                          batch.id,
+                          'pause'
+                        )
+                        appMessage.success(`已暂停官网批次「${batch.name}」`)
+                        await loadAll()
+                      }}
+                    >
+                      <PauseCircle className='size-3.5' />
+                      暂停发布批次
+                    </DropdownMenuItem>
+                  )}
+                  {canControl &&
+                    (batch.status === 'running' ||
+                      batch.status === 'paused') && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          variant='destructive'
+                          onClick={async () => {
+                            await tasksAdminService.controlWebsite(
+                              batch.id,
+                              'stop'
+                            )
+                            appMessage.success(`已终止官网批次「${batch.name}」`)
+                            await loadAll()
+                          }}
+                        >
+                          <StopCircle className='size-3.5' />
+                          终止发布批次
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [canControl, loadAll]
+  )
+
+  const webTable = useTable({
+    features: dataTableFeatures,
+    data: webList,
+    columns: webColumns,
+    initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
+  })
+
+  /* ==================== Tab 3: 授权账号巡检与熔断 7 列单行化 ==================== */
+  const accColumns = useMemo<
+    ColumnDef<DataTableFeatures, AdminPlatformAccountItem>[]
+  >(
+    () => [
+      {
+        id: 'accountEntity',
+        accessorFn: (r) =>
+          `${r.nickname} ${r.platformName} ${r.platformAccountId} ${r.username}`,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='账号昵称 / 平台标识' />
+        ),
+        cell: ({ row }) => {
+          const acc = row.original
+          const icon = getPlatformIcon(acc.platform)
+          return (
+            <div className='flex min-w-[200px] items-center gap-2.5'>
+              {icon ? (
+                <img
+                  src={icon}
+                  alt={acc.platformName}
+                  className='size-8 shrink-0 rounded-[8px] border border-[var(--row-border)] bg-[var(--surface-muted)] p-1 object-contain'
+                />
+              ) : (
+                <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                  {extractAvatarChar(acc.platformName)}
+                </span>
+              )}
+              <div className='flex min-w-0 flex-col gap-0.5'>
+                <span className='truncate text-[14px] leading-5 font-medium text-foreground'>
+                  {acc.nickname}
+                </span>
+                <span className='truncate font-mono text-xs text-[var(--foreground-muted)]'>
+                  {acc.platformName} · {acc.platformAccountId}
+                </span>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        accessorKey: 'platform',
+        header: () => <span>所属平台</span>,
+        cell: ({ row }) => (
+          <Badge variant='neutral' className='whitespace-nowrap'>
+            {row.original.platformName}
+          </Badge>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'customer',
+        accessorFn: (r) => shortCustomerLabel(r.companyName, r.username),
+        header: () => <span>归属客户</span>,
+        cell: ({ row }) => (
+          <span className='text-[13px] whitespace-nowrap text-[var(--foreground-secondary)]'>
+            {shortCustomerLabel(
+              row.original.companyName,
+              row.original.username
+            )}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'authStatus',
+        header: () => <span>登录态巡检</span>,
+        cell: ({ row }) => {
+          const st = row.original.authStatus
+          return (
+            <span className='whitespace-nowrap'>
+              <StatusBadge
+                tone={
+                  st === 'authorized'
+                    ? 'success'
+                    : st === 'expired'
+                      ? 'warning'
+                      : 'danger'
+                }
+                label={
+                  st === 'authorized'
+                    ? '授权有效'
+                    : st === 'expired'
+                      ? '凭证待续期'
+                      : '未授权'
+                }
+              />
+            </span>
+          )
+        },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        accessorKey: 'dailyLimit',
+        header: () => <div className='text-end'>单日上限</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const acc = row.original
+          return (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type='button'
+                  disabled={!canControl}
+                  className='inline-flex items-center gap-1 border-b border-dashed border-[var(--foreground-muted)]/45 font-mono text-[13px] whitespace-nowrap tabular-nums hover:border-primary hover:text-primary disabled:opacity-50'
+                >
+                  <span>{acc.dailyLimit} 篇/日</span>
+                  <SlidersHorizontal className='size-3 text-[var(--foreground-muted)]' />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align='end' className='w-56 p-3'>
+                <div className='mb-2 text-xs font-medium text-foreground'>
+                  调整单账号每日发文上限 (1~200)
+                </div>
+                <NumberStepper
+                  size='sm'
+                  value={acc.dailyLimit}
+                  min={1}
+                  max={200}
+                  onChange={async (next) => {
+                    try {
+                      await tasksAdminService.updateAccount(acc.id, {
+                        dailyLimit: next,
+                      })
+                      appMessage.success(
+                        `账号「${acc.nickname}」日上限已调为 ${next} 篇`
+                      )
+                      await loadAll()
+                    } catch (err) {
+                      notifyAdminError(err, '调整日上限失败')
+                    }
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
+          )
+        },
+      },
+      {
+        id: 'circuitState',
+        accessorFn: (r) => (r.adminEnabled ? 'enabled' : 'fused'),
+        header: () => <span className='ps-5'>调度开关</span>,
+        meta: { className: 'ps-5!' },
+        cell: ({ row }) => {
+          const acc = row.original
+          return (
+            <div className='inline-flex items-center gap-2 whitespace-nowrap'>
+              <Switch
+                checked={acc.adminEnabled}
+                disabled={!canControl}
+                onCheckedChange={async (checked) => {
+                  try {
+                    await tasksAdminService.updateAccount(acc.id, {
+                      adminEnabled: checked,
+                    })
+                    appMessage.success(
+                      checked
+                        ? `已解除「${acc.nickname}」调度熔断`
+                        : `已对「${acc.nickname}」执行风控熔断`
+                    )
+                    await loadAll()
+                  } catch (err) {
+                    notifyAdminError(err, '更新熔断状态失败')
+                  }
+                }}
+              />
+              <span className='text-xs text-[var(--foreground-secondary)]'>
+                {acc.adminEnabled ? '正常调度' : '已熔断'}
+              </span>
+            </div>
+          )
+        },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        accessorKey: 'lastCheckedAt',
+        header: () => <span>最近巡检</span>,
+        cell: ({ row }) => {
+          const acc = row.original
+          return (
+            <HoverCard openDelay={120}>
+              <HoverCardTrigger asChild>
+                <span className='cursor-default text-[13px] whitespace-nowrap text-[var(--foreground-tertiary)]'>
+                  {formatRelativeTime(acc.lastCheckedAt)}
+                </span>
+              </HoverCardTrigger>
+              <HoverCardContent className='w-60 p-3 text-xs'>
+                <div>巡检时间：{formatDateTime(acc.lastCheckedAt)}</div>
+                {acc.lastCheckError ? (
+                  <div className='mt-1.5 rounded-[6px] bg-[var(--danger-bg)] p-2 text-[var(--danger-fg)]'>
+                    {acc.lastCheckError}
+                  </div>
+                ) : (
+                  <div className='mt-1 text-[var(--success-fg)]'>
+                    客户端本地会话连通正常
+                  </div>
+                )}
+              </HoverCardContent>
+            </HoverCard>
+          )
+        },
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const acc = row.original
+          return (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <Button variant='ghost' size='icon-xs' aria-label='账号风控'>
+                  <MoreHorizontal className='size-4' />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align='end' className='w-44'>
+                <DropdownMenuItem
+                  disabled={!canControl}
+                  onClick={async () => {
+                    await tasksAdminService.updateAccount(acc.id, {
+                      adminEnabled: !acc.adminEnabled,
+                    })
+                    appMessage.success('账号调度状态已更新')
+                    await loadAll()
+                  }}
+                >
+                  <ShieldAlert className='size-3.5' />
+                  {acc.adminEnabled ? '执行后台风控熔断' : '解除后台熔断'}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [canControl, loadAll]
+  )
+
+  const accTable = useTable({
+    features: dataTableFeatures,
+    data: accList,
+    columns: accColumns,
+    initialState: {
+      pagination: { pageIndex: 0, pageSize: 10 },
+      columnVisibility: { platform: false },
+    },
+  })
+
   return (
     <>
       <TopBar
         section='客户与履约治理'
         title='文章任务监控'
-        onRefresh={() => void loadData()}
+        onRefresh={() => void loadAll()}
       />
 
       <Main>
-        {/* 修正 4 硬约束（列表型多 Tab 页）：TabsList 直接内聚融合在首张检索白卡顶栏，下方紧接检索区，保持上下双卡节奏 */}
-        <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-          <div className='border-b border-[var(--row-border)] px-4 pt-1'>
-            <Tabs
-              value={activeTab}
-              onValueChange={(v) =>
-                switchTab(v as 'self-media' | 'website' | 'accounts')
-              }
-            >
-              <TabsList variant='underline' className='border-b-0'>
-                <TabsTrigger value='self-media'>
-                  自媒体发布任务（9 态队列）
-                </TabsTrigger>
-                <TabsTrigger value='website'>
-                  企业官网发布批次（云端 / 桌面）
-                </TabsTrigger>
-                <TabsTrigger value='accounts'>
-                  自媒体授权账号巡检与熔断
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) =>
+            switchTab(v as 'self-media' | 'website' | 'accounts')
+          }
+          className='gap-3.5'
+        >
+          <div className='border-b border-[var(--row-border)] pb-0.5'>
+            <TabsList variant='underline' className='w-auto border-b-0'>
+              <TabsTrigger value='self-media'>自媒体分发任务</TabsTrigger>
+              <TabsTrigger value='website'>官网发布批次</TabsTrigger>
+              <TabsTrigger value='accounts'>授权账号巡检</TabsTrigger>
+            </TabsList>
           </div>
 
-          {/* 当前激活 Tab 的检索与快筛栏 */}
-          <div className='flex flex-wrap items-center justify-between gap-2.5 px-4 py-3'>
-            <div className='flex flex-wrap items-center gap-2'>
-              <div className='relative flex w-[250px] items-center'>
-                <SearchIcon className='pointer-events-none absolute start-2.5 size-3.5 text-[var(--foreground-muted)]' />
-                <Input
-                  size='sm'
-                  value={keyword}
-                  onChange={(e) => setKeyword(e.target.value)}
-                  placeholder='搜索任务名称、单号、@客户账号...'
-                  className='ps-8 pe-7'
-                />
-                {keyword && (
-                  <button
-                    type='button'
-                    onClick={() => setKeyword('')}
-                    aria-label='清空'
-                    className='absolute end-1.5 grid size-5 place-items-center rounded-[4px] text-[var(--foreground-muted)] hover:text-foreground'
-                  >
-                    <X className='size-3' />
-                  </button>
-                )}
-              </div>
-
-              {activeTab === 'website' ? (
-                <Select value={channelFilter} onValueChange={setChannelFilter}>
-                  <SelectTrigger size='sm' className='w-[156px]'>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='all'>全部执行通道</SelectItem>
-                    <SelectItem value='server'>云端直推 (server)</SelectItem>
-                    <SelectItem value='desktop'>桌面执行器 (desktop)</SelectItem>
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Select
-                  value={platformFilter}
-                  onValueChange={setPlatformFilter}
-                >
-                  <SelectTrigger size='sm' className='w-[144px]'>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='all'>全部自媒体平台</SelectItem>
-                    <SelectItem value='baijiahao'>百家号</SelectItem>
-                    <SelectItem value='toutiao'>头条号</SelectItem>
-                    <SelectItem value='wechat_mp'>公众号</SelectItem>
-                    <SelectItem value='sohu'>搜狐号</SelectItem>
-                    <SelectItem value='netease'>网易号</SelectItem>
-                    <SelectItem value='meipian'>美篇</SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-
-            {activeTab !== 'accounts' ? (
-              <DataTableStatusTabs
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={[
-                  {
-                    value: 'all',
-                    label: '全部',
-                    count:
-                      activeTab === 'self-media'
-                        ? smSummary.total
-                        : webSummary.total,
-                  },
+          {/* Tab 1: 自媒体分发任务 */}
+          <TabsContent value='self-media' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={smTable}
+              searchKey='taskEntity'
+              searchPlaceholder='搜索任务名称、单号、@客户账号...'
+              extraLeft={
+                <>
+                  <DataTableFacetedFilter
+                    column={smTable.getColumn('platformsFilter')}
+                    title='分发平台'
+                    options={[
+                      { label: '百家号', value: 'baijiahao' },
+                      { label: '头条号', value: 'toutiao' },
+                      { label: '公众号', value: 'wechat_mp' },
+                      { label: '搜狐号', value: 'sohu' },
+                      { label: '网易号', value: 'netease' },
+                      { label: '美篇', value: 'meipian' },
+                    ]}
+                  />
+                  <DataTableFacetedFilter
+                    column={smTable.getColumn('modelScope')}
+                    title='模型池'
+                    options={[
+                      { label: '平台调度池', value: 'platform' },
+                      { label: '客户自有模型', value: 'custom' },
+                    ]}
+                  />
+                </>
+              }
+              statusTabs={{
+                columnId: 'status',
+                allValue: 'all',
+                options: [
+                  { value: 'all', label: '全部', count: smList.length },
                   {
                     value: 'running',
                     label: '执行中',
-                    count:
-                      activeTab === 'self-media'
-                        ? smSummary.running
-                        : webSummary.running,
+                    count: smList.filter((t) => t.status === 'running').length,
                     dotColor: 'var(--primary)',
                   },
                   {
                     value: 'paused',
                     label: '已暂停',
-                    count:
-                      activeTab === 'self-media'
-                        ? smSummary.paused
-                        : webSummary.paused,
+                    count: smList.filter((t) => t.status === 'paused').length,
                     dotColor: 'var(--warning)',
                   },
                   {
                     value: 'finished',
                     label: '已完成',
-                    count:
-                      activeTab === 'self-media'
-                        ? smSummary.finished
-                        : webSummary.finished,
+                    count: smList.filter((t) => t.status === 'finished').length,
                     dotColor: 'var(--success)',
                   },
-                ]}
-              />
-            ) : (
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger size='sm' className='w-[148px]'>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value='all'>全部授权状态</SelectItem>
-                  <SelectItem value='authorized'>授权正常</SelectItem>
-                  <SelectItem value='expired'>Cookie 已过期</SelectItem>
-                  <SelectItem value='unauthorized'>未授权 / 异常</SelectItem>
-                </SelectContent>
-              </Select>
-            )}
-          </div>
-        </div>
+                ],
+              }}
+            />
 
-        {/* 下卡：数据工作台（零虚构“恢复”按钮，严格对齐 pause / stop 后端契约） */}
-        <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-          {activeTab === 'self-media' && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>计划名称与单号</TableHead>
-                  <TableHead>归属客户</TableHead>
-                  <TableHead>覆盖平台与账号数</TableHead>
-                  <TableHead>模型资源池</TableHead>
-                  <TableHead className='text-end'>履约进度（悬停9态）</TableHead>
-                  <TableHead className='ps-6'>运行状态</TableHead>
-                  <TableHead className='text-end'>管控操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {smList.map((task) => (
-                  <TableRow key={task.id}>
-                    <TableCell>
-                      <div className='text-[13px] font-medium text-foreground'>
-                        {task.name}
-                      </div>
-                      <div className='font-mono text-xs text-[var(--foreground-muted)] tabular-nums'>
-                        {task.taskUid} · {task.scheduleText}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className='font-mono text-xs font-medium'>
-                        @{task.username}
-                      </div>
-                      <div className='truncate text-xs text-[var(--foreground-tertiary)]'>
-                        {task.companyName || '-'}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <div className='flex items-center gap-1.5'>
-                        {task.platforms.map((pf) => {
-                          const icon = getPlatformIcon(pf)
-                          return icon ? (
-                            <img
-                              key={pf}
-                              src={icon}
-                              alt={getPlatformName(pf)}
-                              title={getPlatformName(pf)}
-                              className='size-5 rounded-[4px] object-contain'
-                            />
-                          ) : null
-                        })}
-                        <span className='ms-1 font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
-                          {task.accountCount} 号
-                        </span>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant={
-                          task.modelPool.scope === 'platform'
-                            ? 'primary'
-                            : 'neutral'
-                        }
-                      >
-                        {task.modelPool.label}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className='text-end font-mono tabular-nums'>
-                      <HoverCard openDelay={100}>
-                        <HoverCardTrigger asChild>
-                          <button
-                            type='button'
-                            className='inline-flex items-center gap-1 text-xs font-medium text-foreground hover:text-primary'
-                          >
-                            <span>
-                              成功 {task.publishedCount}/{task.totalArticles}
-                            </span>
-                            {task.failedCount > 0 && (
-                              <span className='text-[var(--danger-fg)]'>
-                                (败 {task.failedCount})
-                              </span>
-                            )}
-                            <Info className='size-3 text-[var(--foreground-muted)]' />
-                          </button>
-                        </HoverCardTrigger>
-                        <HoverCardContent align='end' className='w-60 p-3'>
-                          <div className='mb-1.5 border-b border-[var(--row-border)] pb-1 text-xs font-medium text-[var(--foreground-strong)]'>
-                            自媒体 9 态分发队列分布
-                          </div>
-                          <dl className='space-y-1 text-xs'>
-                            {Object.entries(task.queueCounts).map(([k, cnt]) => (
-                              <div
-                                key={k}
-                                className='flex items-center justify-between'
-                              >
-                                <dt className='text-[var(--foreground-tertiary)]'>
-                                  {QUEUE_STATE_LABELS[k] || k}
-                                </dt>
-                                <dd className='font-mono font-medium tabular-nums'>
-                                  {cnt}
-                                </dd>
-                              </div>
-                            ))}
-                          </dl>
-                        </HoverCardContent>
-                      </HoverCard>
-                    </TableCell>
-                    <TableCell className='ps-6'>
-                      <StatusBadge
-                        tone={
-                          task.status === 'running'
-                            ? 'info'
-                            : task.status === 'finished'
-                              ? 'success'
-                              : task.status === 'paused'
-                                ? 'warning'
-                                : 'neutral'
-                        }
-                        label={task.status}
-                      />
-                    </TableCell>
-                    <TableCell className='text-end'>
-                      <div className='flex items-center justify-end gap-1'>
-                        <Button
-                          variant='outline'
-                          size='xs'
-                          onClick={async () => {
-                            try {
-                              const d =
-                                await tasksAdminService.getSelfMediaDetail(
-                                  task.id
-                                )
-                              setSmDetail(d)
-                            } catch (err) {
-                              notifyAdminError(err, '获取任务详情失败')
-                            }
-                          }}
-                        >
-                          <Eye className='size-3.5' />
-                          详情
-                        </Button>
-                        {canControl && task.status === 'running' && (
-                          <Popconfirm
-                            title='暂停该自媒体分发任务？'
-                            description='暂停后不再拉取新生成队列（仅客户端可恢复启动）。'
-                            onConfirm={async () => {
-                              await tasksAdminService.controlSelfMedia(
-                                task.id,
-                                'pause'
-                              )
-                              appMessage.success('已暂停自媒体任务')
-                              await loadData()
-                            }}
-                          >
-                            <Button variant='ghost' size='xs'>
-                              <PauseCircle className='size-3.5' />
-                              暂停
-                            </Button>
-                          </Popconfirm>
-                        )}
-                        {canControl &&
-                          (task.status === 'running' ||
-                            task.status === 'paused') && (
-                            <Popconfirm
-                              variant='destructive'
-                              title='强制终止该自媒体任务？'
-                              description='未执行的排队记录将被置为已取消，操作不可逆。'
-                              onConfirm={async () => {
-                                await tasksAdminService.controlSelfMedia(
-                                  task.id,
-                                  'stop'
-                                )
-                                appMessage.success('已强制终止该任务')
-                                await loadData()
-                              }}
-                            >
-                              <Button
-                                variant='ghost'
-                                size='xs'
-                                className='text-[var(--danger-fg)]'
-                              >
-                                <StopCircle className='size-3.5' />
-                                终止
-                              </Button>
-                            </Popconfirm>
-                          )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+            <DataTablePanel
+              table={smTable}
+              entityLabel='个自媒体分发任务'
+              onRefresh={() => void loadAll()}
+              columnLabels={{
+                customer: '归属客户',
+                platformsFilter: '目标渠道',
+                progress: '履约进度',
+                status: '运行状态',
+                createdAt: '创建时间',
+                modelScope: '模型池来源',
+              }}
+            />
+          </TabsContent>
 
-          {activeTab === 'website' && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>批次名称与单号</TableHead>
-                  <TableHead>执行通道</TableHead>
-                  <TableHead>归属客户与目标站</TableHead>
-                  <TableHead className='text-end'>发布进度 / 未决防重</TableHead>
-                  <TableHead className='ps-6'>批次状态</TableHead>
-                  <TableHead className='text-end'>管控操作</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {webList.map((batch) => {
-                  const unknownCnt = batch.queueCounts.unknown || 0
-                  return (
-                    <TableRow key={batch.id}>
-                      <TableCell>
-                        <div className='text-[13px] font-medium text-foreground'>
-                          {batch.name}
-                        </div>
-                        <div className='font-mono text-xs text-[var(--foreground-muted)] tabular-nums'>
-                          {batch.batchUid} · {batch.scheduleText}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {batch.channel === 'server' ? (
-                          <Badge variant='primary'>
-                            <Server className='size-3' />
-                            云端直推
-                          </Badge>
-                        ) : (
-                          <Badge variant='info'>
-                            <Laptop className='size-3' />
-                            桌面执行器
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className='font-mono text-xs font-medium'>
-                          @{batch.username}
-                        </div>
-                        <div className='max-w-[220px] truncate text-xs text-[var(--foreground-tertiary)]'>
-                          {batch.targetCount} 站：{batch.targetNames.join('、')}
-                        </div>
-                      </TableCell>
-                      <TableCell className='text-end font-mono text-xs tabular-nums'>
-                        <div>
-                          已发 {batch.publishedCount}/{batch.plannedArticleCount} 篇
-                        </div>
-                        {unknownCnt > 0 && (
-                          <span className='inline-flex items-center gap-1 text-[var(--warning-fg)]'>
-                            <AlertTriangle className='size-3' />
-                            {unknownCnt} 条 unknown 未决防重
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell className='ps-6'>
-                        <StatusBadge
-                          tone={
-                            batch.status === 'running'
-                              ? 'info'
-                              : batch.status === 'finished'
-                                ? 'success'
-                                : 'warning'
-                          }
-                          label={batch.status}
-                        />
-                      </TableCell>
-                      <TableCell className='text-end'>
-                        <div className='flex items-center justify-end gap-1'>
-                          <Button
-                            variant='outline'
-                            size='xs'
-                            onClick={async () => {
-                              try {
-                                const d =
-                                  await tasksAdminService.getWebsiteDetail(
-                                    batch.id
-                                  )
-                                setWebDetail(d)
-                              } catch (err) {
-                                notifyAdminError(err, '获取网站批次详情失败')
-                              }
-                            }}
-                          >
-                            <Eye className='size-3.5' />
-                            详情
-                          </Button>
-                          {canControl && batch.status === 'running' && (
-                            <Popconfirm
-                              title='暂停该官网发布批次？'
-                              onConfirm={async () => {
-                                await tasksAdminService.controlWebsite(
-                                  batch.id,
-                                  'pause'
-                                )
-                                appMessage.success('已暂停官网批次')
-                                await loadData()
-                              }}
-                            >
-                              <Button variant='ghost' size='xs'>
-                                暂停
-                              </Button>
-                            </Popconfirm>
-                          )}
-                          {canControl &&
-                            (batch.status === 'running' ||
-                              batch.status === 'paused') && (
-                              <Popconfirm
-                                variant='destructive'
-                                title='终止取消该官网发布批次？'
-                                onConfirm={async () => {
-                                  await tasksAdminService.controlWebsite(
-                                    batch.id,
-                                    'stop'
-                                  )
-                                  appMessage.success('已终止官网发布批次')
-                                  await loadData()
-                                }}
-                              >
-                                <Button
-                                  variant='ghost'
-                                  size='xs'
-                                  className='text-[var(--danger-fg)]'
-                                >
-                                  终止
-                                </Button>
-                              </Popconfirm>
-                            )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          )}
+          {/* Tab 2: 官网发布批次 */}
+          <TabsContent value='website' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={webTable}
+              searchKey='batchEntity'
+              searchPlaceholder='搜索批次名称、单号、@客户账号...'
+              extraLeft={
+                <DataTableFacetedFilter
+                  column={webTable.getColumn('channel')}
+                  title='执行通道'
+                  options={[
+                    { label: '云端直推', value: 'server' },
+                    { label: '桌面执行器', value: 'desktop' },
+                  ]}
+                />
+              }
+              statusTabs={{
+                columnId: 'status',
+                allValue: 'all',
+                options: [
+                  { value: 'all', label: '全部', count: webList.length },
+                  {
+                    value: 'running',
+                    label: '执行中',
+                    count: webList.filter((t) => t.status === 'running').length,
+                    dotColor: 'var(--primary)',
+                  },
+                  {
+                    value: 'paused',
+                    label: '已暂停',
+                    count: webList.filter((t) => t.status === 'paused').length,
+                    dotColor: 'var(--warning)',
+                  },
+                  {
+                    value: 'finished',
+                    label: '已完成',
+                    count: webList.filter((t) => t.status === 'finished')
+                      .length,
+                    dotColor: 'var(--success)',
+                  },
+                ],
+              }}
+            />
 
-          {activeTab === 'accounts' && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>自媒体平台与账号昵称</TableHead>
-                  <TableHead>归属终端客户</TableHead>
-                  <TableHead>登录态巡检状态</TableHead>
-                  <TableHead className='text-end'>单日发文上限 (1~200)</TableHead>
-                  <TableHead className='ps-6'>后台风控熔断开关</TableHead>
-                  <TableHead>最近巡检与异常摘要</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {accList.map((acc) => {
-                  const icon = getPlatformIcon(acc.platform)
-                  return (
-                    <TableRow key={acc.id}>
-                      <TableCell>
-                        <div className='flex items-center gap-2.5'>
-                          {icon && (
-                            <img
-                              src={icon}
-                              alt={acc.platformName}
-                              className='size-6 rounded-[4px] object-contain'
-                            />
-                          )}
-                          <div>
-                            <div className='text-[13px] font-medium text-foreground'>
-                              {acc.nickname}
-                            </div>
-                            <div className='font-mono text-xs text-[var(--foreground-muted)]'>
-                              {acc.platformName} · {acc.platformAccountId}
-                            </div>
-                          </div>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <div className='font-mono text-xs font-medium'>
-                          @{acc.username}
-                        </div>
-                        <div className='text-xs text-[var(--foreground-tertiary)]'>
-                          {acc.companyName || '-'}
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge
-                          tone={
-                            acc.authStatus === 'authorized'
-                              ? 'success'
-                              : acc.authStatus === 'expired'
-                                ? 'warning'
-                                : 'danger'
-                          }
-                          label={
-                            acc.authStatus === 'authorized'
-                              ? '授权有效'
-                              : acc.authStatus === 'expired'
-                                ? 'Cookie 过期'
-                                : '未授权 / 异常'
-                          }
-                        />
-                      </TableCell>
-                      <TableCell className='text-end font-mono tabular-nums'>
-                        <Popover>
-                          <PopoverTrigger asChild>
-                            <button
-                              type='button'
-                              disabled={!canControl}
-                              className='inline-flex items-center gap-1 rounded-[6px] border border-[var(--surface-border)] bg-[var(--surface-muted)] px-2.5 py-1 text-xs font-medium hover:border-primary disabled:opacity-50'
-                            >
-                              <span>{acc.dailyLimit} 篇/日</span>
-                              <SlidersHorizontal className='size-3 text-[var(--foreground-muted)]' />
-                            </button>
-                          </PopoverTrigger>
-                          <PopoverContent align='end' className='w-56 p-3'>
-                            <div className='mb-2 text-xs font-medium text-foreground'>
-                              调整单账号每日发文上限 (1~200)
-                            </div>
-                            <NumberStepper
-                              size='sm'
-                              value={acc.dailyLimit}
-                              min={1}
-                              max={200}
-                              onChange={async (next) => {
-                                try {
-                                  await tasksAdminService.updateAccount(
-                                    acc.id,
-                                    { dailyLimit: next }
-                                  )
-                                  appMessage.success(
-                                    `账号「${acc.nickname}」日上限已调为 ${next} 篇`
-                                  )
-                                  await loadData()
-                                } catch (err) {
-                                  notifyAdminError(err, '调整日上限失败')
-                                }
-                              }}
-                            />
-                          </PopoverContent>
-                        </Popover>
-                      </TableCell>
-                      <TableCell className='ps-6'>
-                        <div className='flex items-center gap-2'>
-                          <Switch
-                            checked={acc.adminEnabled}
-                            disabled={!canControl}
-                            onCheckedChange={async (checked) => {
-                              try {
-                                await tasksAdminService.updateAccount(acc.id, {
-                                  adminEnabled: checked,
-                                })
-                                appMessage.success(
-                                  checked
-                                    ? `已解除账号「${acc.nickname}」后台熔断`
-                                    : `已对账号「${acc.nickname}」执行后台风控熔断`
-                                )
-                                await loadData()
-                              } catch (err) {
-                                notifyAdminError(err, '更新风控熔断状态失败')
-                              }
-                            }}
-                          />
-                          <span className='text-xs text-[var(--foreground-secondary)]'>
-                            {acc.adminEnabled ? '允许调度' : '已熔断隔离'}
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell className='max-w-[240px] text-xs'>
-                        <div className='font-mono text-[var(--foreground-tertiary)] tabular-nums'>
-                          {acc.lastCheckedAt || '-'}
-                        </div>
-                        {acc.lastCheckError && (
-                          <div className='truncate text-[var(--danger-fg)]'>
-                            {acc.lastCheckError}
-                          </div>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  )
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </div>
+            <DataTablePanel
+              table={webTable}
+              entityLabel='个官网发布批次'
+              onRefresh={() => void loadAll()}
+              columnLabels={{
+                customer: '归属客户',
+                channel: '目标渠道',
+                progress: '履约进度',
+                status: '运行状态',
+                createdAt: '创建时间',
+              }}
+            />
+          </TabsContent>
+
+          {/* Tab 3: 授权账号巡检 */}
+          <TabsContent value='accounts' className='space-y-3.5'>
+            <DataTableFilterCard
+              table={accTable}
+              searchKey='accountEntity'
+              searchPlaceholder='搜索自媒体昵称、平台标识、@客户账号...'
+              extraLeft={
+                <>
+                  <DataTableFacetedFilter
+                    column={accTable.getColumn('platform')}
+                    title='所属平台'
+                    options={[
+                      { label: '百家号', value: 'baijiahao' },
+                      { label: '头条号', value: 'toutiao' },
+                      { label: '公众号', value: 'wechat_mp' },
+                      { label: '搜狐号', value: 'sohu' },
+                      { label: '网易号', value: 'netease' },
+                      { label: '美篇', value: 'meipian' },
+                    ]}
+                  />
+                  <DataTableFacetedFilter
+                    column={accTable.getColumn('circuitState')}
+                    title='调度状态'
+                    options={[
+                      { label: '正常调度', value: 'enabled' },
+                      { label: '已风控熔断', value: 'fused' },
+                    ]}
+                  />
+                </>
+              }
+              statusTabs={{
+                columnId: 'authStatus',
+                allValue: 'all',
+                options: [
+                  { value: 'all', label: '全部', count: accList.length },
+                  {
+                    value: 'authorized',
+                    label: '授权有效',
+                    count: accList.filter((a) => a.authStatus === 'authorized')
+                      .length,
+                    dotColor: 'var(--success)',
+                  },
+                  {
+                    value: 'expired',
+                    label: '待续期',
+                    count: accList.filter((a) => a.authStatus === 'expired')
+                      .length,
+                    dotColor: 'var(--warning)',
+                  },
+                  {
+                    value: 'unauthorized',
+                    label: '异常',
+                    count: accList.filter(
+                      (a) => a.authStatus === 'unauthorized'
+                    ).length,
+                    dotColor: 'var(--danger)',
+                  },
+                ],
+              }}
+            />
+
+            <DataTablePanel
+              table={accTable}
+              entityLabel='个自媒体授权账号'
+              onRefresh={() => void loadAll()}
+              columnLabels={{
+                platform: '所属平台',
+                customer: '归属客户',
+                authStatus: '登录态巡检',
+                dailyLimit: '单日上限',
+                circuitState: '调度开关',
+                lastCheckedAt: '最近巡检',
+              }}
+            />
+          </TabsContent>
+        </Tabs>
       </Main>
 
       {/* 自媒体任务详情抽屉 */}
@@ -803,54 +1205,54 @@ export function ArticleTasksMonitor() {
           <SheetHeader>
             <SheetTitle>{smDetail?.task.name}</SheetTitle>
             <SheetDescription>
-              单号 {smDetail?.task.taskUid} · 客户 @{smDetail?.task.username} ·{' '}
-              {smDetail?.task.modelPool.label}
+              任务单号 {smDetail?.task.taskUid} · 归属客户 @
+              {smDetail?.task.username} · {smDetail?.task.modelPool.label}
             </SheetDescription>
           </SheetHeader>
           {smDetail && (
-            <div className='flex-1 space-y-4 overflow-y-auto p-5'>
-              <div className='space-y-2.5'>
-                <div className='text-xs font-medium text-[var(--foreground-strong)]'>
-                  生成文章与多平台推送子记录
-                </div>
-                {smDetail.articles.map((art) => (
-                  <div
-                    key={art.id}
-                    className='rounded-[8px] border border-[var(--surface-border)] p-3 text-xs'
-                  >
-                    <div className='flex items-center justify-between gap-2'>
-                      <span className='font-medium text-foreground'>
-                        #{art.sequence} {art.title || '待生成标题'}
-                      </span>
-                      <Badge variant='primary'>{art.status}</Badge>
-                    </div>
-                    <div className='mt-2 divide-y divide-[var(--row-border)]'>
-                      {art.records.map((rec) => (
-                        <div
-                          key={rec.id}
-                          className='flex items-center justify-between py-1.5'
-                        >
-                          <span>
-                            {getPlatformName(rec.platform)} ·{' '}
-                            {rec.accountNickname}
-                          </span>
-                          <span className='font-mono'>
-                            {rec.status === 'succeeded' ? (
-                              <span className='text-[var(--success-fg)]'>
-                                发布成功
-                              </span>
-                            ) : (
-                              <span className='text-[var(--danger-fg)]'>
-                                {rec.errorCode}: {rec.errorMessage}
-                              </span>
-                            )}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+            <div className='flex-1 space-y-3 overflow-y-auto p-5'>
+              <div className='text-xs font-medium text-[var(--foreground-strong)]'>
+                生成文章与各平台投递回执明细
               </div>
+              {smDetail.articles.map((art) => (
+                <div
+                  key={art.id}
+                  className='rounded-[8px] border border-[var(--surface-border)] p-3 text-xs'
+                >
+                  <div className='flex items-center justify-between gap-2'>
+                    <span className='font-medium text-foreground'>
+                      #{art.sequence} {art.title || '待生成标题'}
+                    </span>
+                    <Badge variant='primary'>
+                      {QUEUE_STATE_LABELS[art.status] || art.status}
+                    </Badge>
+                  </div>
+                  <div className='mt-2 divide-y divide-[var(--row-border)]'>
+                    {art.records.map((rec) => (
+                      <div
+                        key={rec.id}
+                        className='flex items-center justify-between py-1.5'
+                      >
+                        <span>
+                          {getPlatformName(rec.platform)} ·{' '}
+                          {rec.accountNickname}
+                        </span>
+                        <span className='font-mono'>
+                          {rec.status === 'succeeded' ? (
+                            <span className='text-[var(--success-fg)]'>
+                              发布成功
+                            </span>
+                          ) : (
+                            <span className='text-[var(--danger-fg)]'>
+                              {rec.errorMessage || '推送异常'}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </SheetContent>
@@ -865,12 +1267,15 @@ export function ArticleTasksMonitor() {
           <SheetHeader>
             <SheetTitle>{webDetail?.batch.name}</SheetTitle>
             <SheetDescription>
-              批次号 {webDetail?.batch.batchUid} · 执行通道{' '}
-              {webDetail?.batch.channel} · 客户 @{webDetail?.batch.username}
+              批次单号 {webDetail?.batch.batchUid} ·{' '}
+              {webDetail?.batch.channel === 'server'
+                ? '云端直推通道'
+                : '桌面客户端执行器'}{' '}
+              · 客户 @{webDetail?.batch.username}
             </SheetDescription>
           </SheetHeader>
           {webDetail && (
-            <div className='flex-1 space-y-4 overflow-y-auto p-5'>
+            <div className='flex-1 space-y-3 overflow-y-auto p-5'>
               {webDetail.articles.map((art) => (
                 <div
                   key={art.id}
@@ -883,7 +1288,7 @@ export function ArticleTasksMonitor() {
                     <Badge
                       variant={art.status === 'unknown' ? 'warning' : 'primary'}
                     >
-                      {art.status}
+                      {QUEUE_STATE_LABELS[art.status] || art.status}
                     </Badge>
                   </div>
                   {art.errorMessage && (
@@ -900,7 +1305,9 @@ export function ArticleTasksMonitor() {
                         <span>
                           {rec.targetName} / {rec.columnName}
                         </span>
-                        <span className='font-mono'>{rec.status}</span>
+                        <span className='font-mono'>
+                          {QUEUE_STATE_LABELS[rec.status] || rec.status}
+                        </span>
                       </div>
                     ))}
                   </div>

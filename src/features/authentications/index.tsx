@@ -6,15 +6,17 @@ import {
   CheckCircle2,
   Eye,
   FileImage,
+  History,
+  MoreHorizontal,
   RotateCcw,
   XCircle,
 } from 'lucide-react'
 import {
   type AdminAuthDetailResponse,
   type AdminAuthListItem,
-  type AdminAuthSummary,
 } from '@/contracts/admin-dto'
 import { appMessage } from '@/lib/feedback'
+import { formatDateTime, formatRelativeTime } from '@/lib/formatters'
 import {
   authKycAdminService,
   notifyAdminError,
@@ -24,25 +26,24 @@ import {
 import { ImageLightbox, type LightboxDocItem } from '@/components/biz'
 import {
   DataTableColumnHeader,
+  DataTableFacetedFilter,
   type DataTableFeatures,
   dataTableFeatures,
   DataTableFilterCard,
   DataTablePanel,
-  DataTableStatusTabs,
 } from '@/components/data-table'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Label } from '@/components/ui/label'
 import {
   Sheet,
   SheetContent,
@@ -52,15 +53,12 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { StatusIcon } from '@/components/ui/status-icon'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 
 const STATUS_MAP: Record<
   AdminAuthListItem['status'],
@@ -69,7 +67,41 @@ const STATUS_MAP: Record<
   pending: { label: '待审核', tone: 'warning' },
   approved: { label: '已通过', tone: 'success' },
   rejected: { label: '已驳回', tone: 'danger' },
-  returned: { label: '已退回重提', tone: 'neutral' },
+  returned: { label: '退回重提', tone: 'neutral' },
+}
+
+function resolveSubjectCategory(item: AdminAuthListItem): {
+  code: 'enterprise' | 'lawyer' | 'doctor'
+  shortChar: string
+  badgeLabel: string
+  variant: 'primary' | 'info' | 'success'
+  docSummary: string
+} {
+  if (item.authType === 'enterprise') {
+    return {
+      code: 'enterprise',
+      shortChar: '企',
+      badgeLabel: '企业主体',
+      variant: 'primary',
+      docSummary: '营业执照 · 1 份',
+    }
+  }
+  if (item.industry === 'lawyer') {
+    return {
+      code: 'lawyer',
+      shortChar: '律',
+      badgeLabel: '律师执业',
+      variant: 'info',
+      docSummary: '执业证书 · 2 页',
+    }
+  }
+  return {
+    code: 'doctor',
+    shortChar: '医',
+    badgeLabel: '医师执业',
+    variant: 'success',
+    docSummary: '执业证书 · 2 页',
+  }
 }
 
 export function AuthenticationsAudit() {
@@ -79,13 +111,6 @@ export function AuthenticationsAudit() {
   const canReview = useHasAdminPerm('system:authentication:review')
   const canReturn = useHasAdminPerm('system:authentication:return')
 
-  const [summary, setSummary] = useState<AdminAuthSummary>({
-    total: 0,
-    pending: 0,
-    approved: 0,
-    rejected: 0,
-    returned: 0,
-  })
   const [list, setList] = useState<AdminAuthListItem[]>([])
   const [detailOpen, setDetailOpen] = useState(false)
   const [detail, setDetail] = useState<AdminAuthDetailResponse | null>(null)
@@ -110,28 +135,22 @@ export function AuthenticationsAudit() {
 
   const loadList = useCallback(async () => {
     try {
-      const [sumRes, pageRes] = await Promise.all([
-        authKycAdminService.getSummary(),
-        authKycAdminService.list({
-          page: 1,
-          pageSize: 100,
-          status: search.status,
-          authType: search.authType,
-        }),
-      ])
-      setSummary(sumRes)
+      const pageRes = await authKycAdminService.list({
+        page: 1,
+        pageSize: 100,
+      })
       setList(pageRes.list)
     } catch (err) {
       notifyAdminError(err, '加载实名认证队列失败')
     }
-  }, [search.authType, search.status])
+  }, [])
 
   useEffect(() => {
     void loadList()
   }, [loadList])
 
   const openDetail = useCallback(
-    async (id: number) => {
+    async (id: number, autoOpenLightbox = false) => {
       cleanupBlobUrls()
       setDocItems([])
       try {
@@ -139,9 +158,10 @@ export function AuthenticationsAudit() {
         setDetail(res)
         setExpectedVer(res.record.authVersion)
         setReasonDraft(res.record.reviewReason || '')
-        setDetailOpen(true)
+        if (!autoOpenLightbox) {
+          setDetailOpen(true)
+        }
 
-        // 拉取受控证照图片 Blob 流
         const r = res.record
         const docIds =
           r.authType === 'enterprise'
@@ -160,12 +180,16 @@ export function AuthenticationsAudit() {
             title:
               r.authType === 'enterprise'
                 ? `${r.companyName || '企业'} · 营业执照副本扫描件`
-                : `${r.personalName || '个人'} · ${r.industry === 'lawyer' ? '律师执业证' : '医师执业证'} 第 ${i + 1} 页`,
-            subtitle: `单号 #${r.id} · v${r.authVersion} · 附件 ${docId}`,
+                : `${r.personalName || '申请人'} · ${r.industry === 'lawyer' ? '律师执业证' : '医师执业证'} 第 ${i + 1} 页`,
+            subtitle: `申请单 #${r.id} · 提交批次 #${r.authVersion}`,
             imageUrl: objUrl,
           })
         }
         setDocItems(loadedDocs)
+        if (autoOpenLightbox && loadedDocs.length > 0) {
+          setLightboxIdx(0)
+          setLightboxOpen(true)
+        }
       } catch (err) {
         notifyAdminError(err, '加载实名认证详情失败')
       }
@@ -200,7 +224,7 @@ export function AuthenticationsAudit() {
   const handleReturnAction = async () => {
     if (!detail) return
     if (!reasonDraft.trim()) {
-      appMessage.warning('退回重提必须填写退回原因说明')
+      appMessage.warning('退回重提必须填写补充材料说明')
       return
     }
     setSubmitting(true)
@@ -221,99 +245,214 @@ export function AuthenticationsAudit() {
   const columns = useMemo<ColumnDef<DataTableFeatures, AdminAuthListItem>[]>(
     () => [
       {
-        accessorKey: 'subjectName',
+        id: 'subjectEntity',
+        accessorFn: (r) =>
+          `${r.subjectName} ${r.creditCode || ''} ${r.username} ${r.basicCompanyName || ''}`,
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='认证主体名称 / 信用代码' />
+          <DataTableColumnHeader column={column} title='认证主体 / 证件号' />
         ),
         cell: ({ row }) => {
           const item = row.original
+          const meta = resolveSubjectCategory(item)
           return (
-            <div className='min-w-[220px]'>
-              <div className='flex flex-wrap items-center gap-1.5'>
+            <div className='flex max-w-[270px] min-w-[210px] items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {meta.shortChar}
+              </span>
+              <div className='flex min-w-0 flex-col gap-0.5'>
                 <button
                   type='button'
                   onClick={() => void openDetail(item.id)}
-                  className='text-start text-[13px] font-medium text-primary hover:underline'
+                  className='truncate text-start text-[14px] leading-5 font-medium text-foreground underline-offset-3 hover:text-primary hover:underline'
                 >
                   {item.subjectName}
                 </button>
-                {item.subjectMismatch && (
-                  <Badge variant='warning'>主体与资料不一致</Badge>
-                )}
-              </div>
-              <div className='mt-0.5 font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
-                {item.creditCode || `版本 v${item.authVersion}`}
+                <div className='truncate font-mono text-xs text-[var(--foreground-muted)] tabular-nums'>
+                  {item.creditCode || `执业资质 · 提交批次 #${item.authVersion}`}
+                </div>
               </div>
             </div>
           )
         },
+        enableHiding: false,
       },
       {
-        accessorKey: 'authType',
-        header: '认证类型 / 行业资质',
+        id: 'typeCategory',
+        accessorFn: (r) => resolveSubjectCategory(r).code,
+        header: () => <span>认证类型</span>,
         cell: ({ row }) => {
           const item = row.original
-          return item.authType === 'enterprise' ? (
-            <Badge variant='primary'>企业营业执照</Badge>
-          ) : (
-            <Badge variant='info'>
-              个人执业资质 · {item.industry === 'lawyer' ? '律师' : '医师'}
-            </Badge>
+          const meta = resolveSubjectCategory(item)
+          return (
+            <div className='inline-flex items-center gap-1.5 whitespace-nowrap'>
+              <Badge variant={meta.variant}>{meta.badgeLabel}</Badge>
+              {item.subjectMismatch && (
+                <Badge variant='warning'>主体待核</Badge>
+              )}
+            </div>
           )
         },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
       },
       {
         accessorKey: 'username',
-        header: '提交客户账号',
-        cell: ({ row }) => (
-          <div>
-            <div className='font-mono text-xs font-medium text-foreground'>
-              @{row.original.username}
-            </div>
-            <div className='truncate text-xs text-[var(--foreground-tertiary)]'>
-              资料名：{row.original.basicCompanyName || '-'}
-            </div>
-          </div>
-        ),
+        header: () => <span>归属客户</span>,
+        cell: ({ row }) => {
+          const item = row.original
+          const shortName = item.basicCompanyName
+            ? item.basicCompanyName.replace(
+                /(股份有限公司|有限责任公司|有限公司)$/,
+                ''
+              )
+            : `@${item.username}`
+          return (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className='cursor-default text-[13px] whitespace-nowrap text-[var(--foreground-secondary)]'>
+                  {shortName}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className='text-xs'>
+                账号 @{item.username} · 登记名称：{item.basicCompanyName || '未填'}
+              </TooltipContent>
+            </Tooltip>
+          )
+        },
       },
       {
-        accessorKey: 'status',
-        header: '审核状态',
+        id: 'docsCount',
+        accessorFn: (r) => resolveSubjectCategory(r).docSummary,
+        header: () => <span>资质附件</span>,
+        cell: ({ row }) => {
+          const meta = resolveSubjectCategory(row.original)
+          return (
+            <button
+              type='button'
+              onClick={() => void openDetail(row.original.id, true)}
+              className='inline-flex items-center gap-1.5 border-b border-dashed border-[var(--foreground-muted)]/45 text-xs whitespace-nowrap text-[var(--foreground-secondary)] transition-colors hover:border-primary hover:text-primary'
+            >
+              <FileImage className='size-3.5 text-primary' />
+              <span>{meta.docSummary}</span>
+            </button>
+          )
+        },
+      },
+      {
+        id: 'statusFilter',
+        accessorFn: (r) =>
+          r.status === 'returned' ? 'rejected' : r.status,
+        header: () => <span>审核状态</span>,
         cell: ({ row }) => {
           const st = STATUS_MAP[row.original.status]
-          return <StatusBadge tone={st.tone} label={st.label} />
+          return (
+            <span className='whitespace-nowrap'>
+              <StatusBadge tone={st.tone} label={st.label} />
+            </span>
+          )
         },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
       },
       {
         accessorKey: 'submittedAt',
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='提交与复核时间' />
+          <DataTableColumnHeader column={column} title='提交时间' />
         ),
+        cell: ({ row }) => {
+          const item = row.original
+          return (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className='cursor-default text-[13px] whitespace-nowrap text-[var(--foreground-tertiary)]'>
+                  {formatRelativeTime(item.submittedAt)}
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className='space-y-0.5 text-xs'>
+                <div>提交时间：{formatDateTime(item.submittedAt)}</div>
+                {item.reviewedAt && (
+                  <div>
+                    最近复核：{formatDateTime(item.reviewedAt)} (@
+                    {item.reviewedByName})
+                  </div>
+                )}
+              </TooltipContent>
+            </Tooltip>
+          )
+        },
+      },
+      {
+        id: 'riskTags',
+        accessorFn: (r) => {
+          const tags: string[] = []
+          if (r.subjectMismatch) tags.push('mismatch')
+          if (r.authVersion > 1 || r.status === 'returned') tags.push('resubmit')
+          return tags.join(',')
+        },
+        header: () => <span>风险提示</span>,
         cell: ({ row }) => (
-          <div className='font-mono text-xs tabular-nums'>
-            <div>提：{row.original.submittedAt || '-'}</div>
-            {row.original.reviewedAt && (
-              <div className='text-[var(--foreground-muted)]'>
-                审：{row.original.reviewedAt} (@{row.original.reviewedByName})
-              </div>
-            )}
-          </div>
+          <span className='text-xs whitespace-nowrap'>
+            {row.original.subjectMismatch ? '主体不一致' : '正常'}
+          </span>
         ),
+        filterFn: (row, _id, value) => {
+          if (!Array.isArray(value) || value.length === 0) return true
+          const r = row.original
+          return value.some(
+            (v) =>
+              (v === 'mismatch' && r.subjectMismatch) ||
+              (v === 'resubmit' &&
+                (r.authVersion > 1 || r.status === 'returned'))
+          )
+        },
       },
       {
         id: 'actions',
         header: () => <div className='text-end'>操作</div>,
         meta: { className: 'text-end' },
-        cell: ({ row }) => (
-          <Button
-            variant={row.original.status === 'pending' ? 'default' : 'outline'}
-            size='xs'
-            onClick={() => void openDetail(row.original.id)}
-          >
-            <Eye className='size-3.5' />
-            {row.original.status === 'pending' ? '立即复核' : '核验详情'}
-          </Button>
-        ),
+        cell: ({ row }) => {
+          const item = row.original
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              <Button
+                variant='ghost'
+                size='xs'
+                className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                onClick={() => void openDetail(item.id)}
+              >
+                审核
+              </Button>
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant='ghost'
+                    size='icon-xs'
+                    aria-label='更多核验操作'
+                  >
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-44'>
+                  <DropdownMenuItem onClick={() => void openDetail(item.id)}>
+                    <Eye className='size-3.5' />
+                    打开完整审核抽屉
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => void openDetail(item.id, true)}
+                  >
+                    <FileImage className='size-3.5' />
+                    预览证照高清画廊
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => void openDetail(item.id)}>
+                    <History className='size-3.5' />
+                    查看流转历史
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
       },
     ],
     [openDetail]
@@ -323,11 +462,45 @@ export function AuthenticationsAudit() {
     features: dataTableFeatures,
     data: list,
     columns,
-    initialState: { pagination: { pageIndex: 0, pageSize: 10 } },
+    initialState: {
+      pagination: { pageIndex: 0, pageSize: 10 },
+      columnVisibility: { riskTags: false },
+    },
   })
 
-  const activeStatus = search.status || 'all'
-  const activeType = search.authType || 'all'
+  useEffect(() => {
+    const col = table.getColumn('statusFilter')
+    if (!col || !search.status) return
+    const mapped = search.status === 'returned' ? 'rejected' : search.status
+    col.setFilterValue([mapped])
+  }, [search.status, table])
+
+  const statusTabsOptions = useMemo(
+    () => [
+      { value: 'all', label: '全部', count: list.length },
+      {
+        value: 'pending',
+        label: '待审核',
+        count: list.filter((i) => i.status === 'pending').length,
+        dotColor: 'var(--warning)',
+      },
+      {
+        value: 'approved',
+        label: '已通过',
+        count: list.filter((i) => i.status === 'approved').length,
+        dotColor: 'var(--success)',
+      },
+      {
+        value: 'rejected',
+        label: '已驳回',
+        count: list.filter(
+          (i) => i.status === 'rejected' || i.status === 'returned'
+        ).length,
+        dotColor: 'var(--danger)',
+      },
+    ],
+    [list]
+  )
 
   return (
     <>
@@ -340,94 +513,56 @@ export function AuthenticationsAudit() {
       <Main>
         <DataTableFilterCard
           table={table}
-          searchPlaceholder='搜索主体名称、统一社会信用代码、@客户账号...'
-          hasExtraFilter={activeStatus !== 'all' || activeType !== 'all'}
+          searchKey='subjectEntity'
+          searchPlaceholder='搜索主体名称、证件编号、@客户账号...'
+          hasExtraFilter={Boolean(search.status || search.authType)}
           onResetExtra={() =>
             void navigate({ to: '/authentications', search: {}, replace: true })
           }
           extraLeft={
-            <Select
-              value={activeType}
-              onValueChange={(v) =>
-                void navigate({
-                  to: '/authentications',
-                  search: {
-                    ...search,
-                    authType:
-                      v === 'all' ? undefined : (v as 'enterprise' | 'personal'),
-                  },
-                  replace: true,
-                })
-              }
-            >
-              <SelectTrigger size='sm' className='w-[152px]'>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value='all'>全部认证主体</SelectItem>
-                <SelectItem value='enterprise'>企业营业执照</SelectItem>
-                <SelectItem value='personal'>律师 / 医师执业证</SelectItem>
-              </SelectContent>
-            </Select>
+            <>
+              <DataTableFacetedFilter
+                column={table.getColumn('typeCategory')}
+                title='认证类型'
+                options={[
+                  { label: '企业主体', value: 'enterprise' },
+                  { label: '律师执业', value: 'lawyer' },
+                  { label: '医师执业', value: 'doctor' },
+                ]}
+              />
+              <DataTableFacetedFilter
+                column={table.getColumn('riskTags')}
+                title='风险提示'
+                options={[
+                  { label: '存在主体不一致预警', value: 'mismatch' },
+                  { label: '多次驳回重提', value: 'resubmit' },
+                ]}
+              />
+            </>
           }
-          extraRight={
-            <DataTableStatusTabs
-              value={activeStatus}
-              onChange={(val) =>
-                void navigate({
-                  to: '/authentications',
-                  search: {
-                    ...search,
-                    status:
-                      val === 'all'
-                        ? undefined
-                        : (val as
-                            | 'pending'
-                            | 'approved'
-                            | 'rejected'
-                            | 'returned'),
-                  },
-                  replace: true,
-                })
-              }
-              options={[
-                { value: 'all', label: '全部', count: summary.total },
-                {
-                  value: 'pending',
-                  label: '待审核',
-                  count: summary.pending,
-                  dotColor: 'var(--warning)',
-                },
-                {
-                  value: 'approved',
-                  label: '已通过',
-                  count: summary.approved,
-                  dotColor: 'var(--success)',
-                },
-                {
-                  value: 'rejected',
-                  label: '已驳回',
-                  count: summary.rejected,
-                  dotColor: 'var(--danger)',
-                },
-                {
-                  value: 'returned',
-                  label: '已退回',
-                  count: summary.returned,
-                },
-              ]}
-            />
-          }
+          statusTabs={{
+            columnId: 'statusFilter',
+            allValue: 'all',
+            options: statusTabsOptions,
+          }}
         />
 
         <DataTablePanel
           table={table}
           entityLabel='条实名认证记录'
           onRefresh={() => void loadList()}
+          columnLabels={{
+            typeCategory: '认证类型',
+            username: '归属客户',
+            docsCount: '资质附件',
+            statusFilter: '审核状态',
+            submittedAt: '提交时间',
+            riskTags: '风险提示',
+          }}
         />
       </Main>
 
-      {/* 720px 实名核验抽屉（企业工商 11 项 / 个人执业证 + Blob 灯箱 + authVersion 乐观锁） */}
+      {/* 720px 实名资质核验工作台抽屉 */}
       <Sheet open={detailOpen} onOpenChange={setDetailOpen}>
         <SheetContent size='lg'>
           <SheetHeader>
@@ -441,8 +576,8 @@ export function AuthenticationsAudit() {
               )}
             </SheetTitle>
             <SheetDescription>
-              客户账号 @{detail?.customer.username} · 乐观锁版本 authVersion=v
-              {detail?.record.authVersion}（预期提交 v{expectedVer}）
+              归属客户 @{detail?.customer.username} · 提交批次 #
+              {detail?.record.authVersion}（核验批次 #{expectedVer}）
             </SheetDescription>
           </SheetHeader>
 
@@ -452,22 +587,22 @@ export function AuthenticationsAudit() {
                 <Alert variant='warning'>
                   <StatusIcon tone='warning' size={16} />
                   <div className='min-w-0 flex-1'>
-                    <AlertTitle>企业主体不一致风险提示 (subjectMismatch)</AlertTitle>
+                    <AlertTitle>企业主体名称与登记资料待核对</AlertTitle>
                     <AlertDescription className='text-xs'>
-                      客户基础资料登记企业名为「{detail.customer.basicCompanyName}」，与本次实名提交主体「{detail.subjectName}」不一致，请重点核对是否为工商更名并提供准予变更通知书。
+                      客户账户登记企业名为「{detail.customer.basicCompanyName}」，与本次证照提交主体「{detail.subjectName}」存在差异，请核对是否属于企业更名并查验准予变更通知书。
                     </AlertDescription>
                   </div>
                 </Alert>
               )}
 
-              {/* 受控证照图片流缩略预览区 */}
+              {/* 受控证照缩略图画廊 */}
               <div className='space-y-2 rounded-[10px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-3.5'>
                 <div className='flex items-center justify-between'>
                   <span className='text-xs font-medium text-[var(--foreground-strong)]'>
-                    受控证照图像流（GET /documents/:docId → Blob · 点击打开防截屏水印灯箱）
+                    资质证照原件预览（点击打开带水印高清画廊）
                   </span>
                   <span className='font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
-                    共 {docItems.length} 页附件
+                    共 {docItems.length} 份附件
                   </span>
                 </div>
                 <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-2'>
@@ -497,7 +632,7 @@ export function AuthenticationsAudit() {
                           {doc.title}
                         </span>
                         <span className='shrink-0 text-primary group-hover:underline'>
-                          高清核验
+                          放大核验
                         </span>
                       </div>
                     </button>
@@ -505,72 +640,72 @@ export function AuthenticationsAudit() {
                 </div>
               </div>
 
-              {/* 企业 11 项工商要素 OR 个人律师/医生执业要素 */}
+              {/* 企业 11 项工商要素 OR 个人执业要素 */}
               {detail.record.authType === 'enterprise' ? (
                 <div className='rounded-[10px] border border-[var(--surface-border)] p-4'>
                   <div className='mb-3 text-[13px] font-medium text-[var(--foreground-strong)]'>
-                    企业工商登记 11 项核验要素
+                    企业工商登记 11 项核验信息
                   </div>
                   <dl className='grid grid-cols-1 gap-x-5 gap-y-3 text-xs sm:grid-cols-2'>
                     <div>
                       <dt className='text-[var(--foreground-tertiary)]'>1. 企业名称</dt>
                       <dd className='mt-0.5 font-medium text-foreground'>
-                        {detail.record.companyName || '-'}
+                        {detail.record.companyName || '—'}
                       </dd>
                     </div>
                     <div>
                       <dt className='text-[var(--foreground-tertiary)]'>2. 统一社会信用代码</dt>
                       <dd className='mt-0.5 font-mono font-medium text-foreground tabular-nums'>
-                        {detail.record.creditCode || '-'}
+                        {detail.record.creditCode || '—'}
                       </dd>
                     </div>
                     <div>
                       <dt className='text-[var(--foreground-tertiary)]'>3. 法定代表人</dt>
                       <dd className='mt-0.5 text-foreground'>
-                        {detail.record.legalRepresentative || '-'}
+                        {detail.record.legalRepresentative || '—'}
                       </dd>
                     </div>
                     <div>
                       <dt className='text-[var(--foreground-tertiary)]'>4. 主体类型</dt>
                       <dd className='mt-0.5 text-foreground'>
-                        {detail.record.companyType || '-'}
+                        {detail.record.companyType || '—'}
                       </dd>
                     </div>
                     <div>
                       <dt className='text-[var(--foreground-tertiary)]'>5. 成立日期</dt>
                       <dd className='mt-0.5 font-mono text-foreground tabular-nums'>
-                        {detail.record.establishDate || '-'}
+                        {detail.record.establishDate || '—'}
                       </dd>
                     </div>
                     <div>
                       <dt className='text-[var(--foreground-tertiary)]'>6-7. 营业期限</dt>
                       <dd className='mt-0.5 font-mono text-foreground tabular-nums'>
-                        {detail.record.businessTermStart || '-'} 至{' '}
+                        {detail.record.businessTermStart || '—'} 至{' '}
                         {detail.record.businessTermEnd || '长期'}
                       </dd>
                     </div>
                     <div>
                       <dt className='text-[var(--foreground-tertiary)]'>8. 注册资本与币种</dt>
                       <dd className='mt-0.5 font-mono text-foreground tabular-nums'>
-                        {detail.record.regCapital || '-'} 万 ({detail.record.regCapitalCurrency})
+                        {detail.record.regCapital || '—'} 万 ({detail.record.regCapitalCurrency})
                       </dd>
                     </div>
                     <div>
                       <dt className='text-[var(--foreground-tertiary)]'>9. 登记机关</dt>
                       <dd className='mt-0.5 text-foreground'>
-                        {detail.record.regAuthority || '-'}
+                        {detail.record.regAuthority || '—'}
                       </dd>
                     </div>
                     <div className='sm:col-span-2'>
                       <dt className='text-[var(--foreground-tertiary)]'>10. 注册住所地址</dt>
                       <dd className='mt-0.5 text-foreground'>
-                        {detail.record.regAddress || '-'}
+                        {detail.record.regAddress || '—'}
                       </dd>
                     </div>
                     <div className='sm:col-span-2'>
                       <dt className='text-[var(--foreground-tertiary)]'>11. 经营范围</dt>
                       <dd className='mt-0.5 leading-5 text-[var(--foreground-secondary)]'>
-                        {detail.record.businessScope || '-'}
+                        {detail.record.businessScope || '—'}
                       </dd>
                     </div>
                   </dl>
@@ -578,11 +713,11 @@ export function AuthenticationsAudit() {
               ) : (
                 <div className='rounded-[10px] border border-[var(--surface-border)] p-4'>
                   <div className='mb-3 text-[13px] font-medium text-[var(--foreground-strong)]'>
-                    特殊行业个人执业资质要素
+                    特殊行业个人执业资质信息
                   </div>
                   <dl className='grid grid-cols-1 gap-x-5 gap-y-3 text-xs sm:grid-cols-2'>
                     <div>
-                      <dt className='text-[var(--foreground-tertiary)]'>行业分类</dt>
+                      <dt className='text-[var(--foreground-tertiary)]'>行业准入类别</dt>
                       <dd className='mt-0.5 font-medium text-foreground'>
                         {detail.record.industry === 'lawyer'
                           ? '执业律师（法律服务）'
@@ -590,104 +725,89 @@ export function AuthenticationsAudit() {
                       </dd>
                     </div>
                     <div>
-                      <dt className='text-[var(--foreground-tertiary)]'>持证人真实姓名</dt>
+                      <dt className='text-[var(--foreground-tertiary)]'>持证人姓名</dt>
                       <dd className='mt-0.5 font-medium text-foreground'>
-                        {detail.record.personalName || '-'}
+                        {detail.record.personalName || '—'}
                       </dd>
                     </div>
                     <div>
                       <dt className='text-[var(--foreground-tertiary)]'>执业证编号</dt>
                       <dd className='mt-0.5 font-mono font-medium text-foreground tabular-nums'>
-                        {detail.record.licenseNumber || '-'}
+                        {detail.record.licenseNumber || '—'}
                       </dd>
                     </div>
                     <div>
                       <dt className='text-[var(--foreground-tertiary)]'>所在执业机构</dt>
                       <dd className='mt-0.5 text-foreground'>
-                        {detail.record.practiceOrganization || '-'}
+                        {detail.record.practiceOrganization || '—'}
                       </dd>
                     </div>
                   </dl>
                 </div>
               )}
 
-              {/* 审核意见与乐观锁演示 */}
+              {/* 审核意见区 */}
               <div className='space-y-2 rounded-[10px] border border-[var(--surface-border)] p-4'>
                 <div className='flex items-center justify-between'>
-                  <Label>审核意见 / 驳回或退回说明</Label>
+                  <Label>审核结论与整改指引</Label>
                   <button
                     type='button'
                     onClick={() => {
                       setExpectedVer(Math.max(0, detail.record.authVersion - 1))
                       appMessage.warning(
-                        '已设置过期 expectedVersion，点击审核按钮可实测 409 并发冲突保护'
+                        '已模拟客户刚刚重新递交新批次资料，点击审核可验证并发防误审保护'
                       )
                     }}
                     className='inline-flex items-center gap-1 text-xs text-primary hover:underline'
                   >
                     <AlertTriangle className='size-3' />
-                    模拟客户并发重提 (409)
+                    验证客户重提防误审
                   </button>
                 </div>
                 <Textarea
                   rows={2}
                   value={reasonDraft}
                   onChange={(e) => setReasonDraft(e.target.value)}
-                  placeholder='通过可留空（自动填充标准意见）；驳回或退回重提必须填写具体整改原因...'
+                  placeholder='审核通过可留空（自动填入标准核验结论）；驳回或退回重提请写明需补充的材料...'
                 />
               </div>
 
-              {/* 历史版本快照轨迹 */}
-              <div className='overflow-hidden rounded-[8px] border border-[var(--surface-border)]'>
-                <div className='border-b border-[var(--row-border)] bg-[var(--surface-muted)] px-3.5 py-2 text-xs font-medium text-[var(--foreground-strong)]'>
-                  历史提交与审核版本轨迹（共 {detail.history.total} 条）
+              {/* 流转历史时间轴卡片 */}
+              <div className='rounded-[10px] border border-[var(--surface-border)] p-4'>
+                <div className='mb-3 text-[13px] font-medium text-[var(--foreground-strong)]'>
+                  流转与审核历史记录（共 {detail.history.total} 条）
                 </div>
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>版本 / 时间</TableHead>
-                      <TableHead>动作 / 操作人</TableHead>
-                      <TableHead>状态流转与意见</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {detail.history.list.length === 0 ? (
-                      <TableRow>
-                        <TableCell
-                          colSpan={3}
-                          className='py-6 text-center text-xs text-[var(--foreground-tertiary)]'
-                        >
-                          首次提交待审，暂无历史审核流水
-                        </TableCell>
-                      </TableRow>
-                    ) : (
-                      detail.history.list.map((h) => (
-                        <TableRow key={h.id}>
-                          <TableCell className='font-mono text-xs tabular-nums'>
-                            <div>v{h.authVersion}</div>
-                            <div className='text-[var(--foreground-muted)]'>
-                              {h.createdAt}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Badge variant='neutral'>{h.action}</Badge>
-                            <div className='mt-0.5 font-mono text-xs'>
+                {detail.history.list.length === 0 ? (
+                  <div className='py-4 text-center text-xs text-[var(--foreground-tertiary)]'>
+                    当前为首次提交待审批次，尚无历史复核记录
+                  </div>
+                ) : (
+                  <div className='space-y-2.5'>
+                    {detail.history.list.map((h) => (
+                      <div
+                        key={h.id}
+                        className='rounded-[8px] border border-[var(--row-border)] bg-[var(--surface-muted)] p-3 text-xs'
+                      >
+                        <div className='flex items-center justify-between gap-2'>
+                          <div className='flex items-center gap-2'>
+                            <Badge variant='neutral'>
+                              提交批次 #{h.authVersion}
+                            </Badge>
+                            <span className='font-medium text-foreground'>
                               @{h.actorName}
-                            </div>
-                          </TableCell>
-                          <TableCell className='text-xs'>
-                            <div className='font-mono text-[var(--foreground-tertiary)]'>
-                              {h.before?.status || 'init'} → {h.after?.status}
-                            </div>
-                            <div className='mt-0.5 text-foreground'>
-                              {h.reason}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))
-                    )}
-                  </TableBody>
-                </Table>
+                            </span>
+                          </div>
+                          <span className='font-mono text-[var(--foreground-muted)] tabular-nums'>
+                            {h.createdAt}
+                          </span>
+                        </div>
+                        <div className='mt-1.5 text-[var(--foreground-secondary)]'>
+                          {h.reason || '资料状态流转更新'}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -703,7 +823,7 @@ export function AuthenticationsAudit() {
                   onClick={() => void handleReturnAction()}
                 >
                   <RotateCcw className='size-3.5' />
-                  退回重提
+                  退回补充材料
                 </Button>
               )}
             </div>
@@ -744,7 +864,6 @@ export function AuthenticationsAudit() {
         </SheetContent>
       </Sheet>
 
-      {/* 纯净受控图片流高清灯箱（带当前登录管理员水印） */}
       <ImageLightbox
         open={lightboxOpen}
         onOpenChange={setLightboxOpen}

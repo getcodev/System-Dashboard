@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
+import { type ColumnDef, useTable } from '@tanstack/react-table'
 import {
   Download,
   Edit3,
   FileArchive,
+  MoreHorizontal,
   Plus,
+  SlidersHorizontal,
   Upload,
-  Webhook,
 } from 'lucide-react'
 import { type CmsAdapterItem, type CmsVendorItem } from '@/contracts/admin-dto'
 import { appMessage } from '@/lib/feedback'
+import { extractAvatarChar } from '@/lib/formatters'
 import {
   cmsAdaptersAdminService,
   notifyAdminError,
@@ -20,6 +23,14 @@ import {
   NumberStepper,
   UploadDropzone,
 } from '@/components/biz'
+import {
+  DataTableColumnHeader,
+  DataTableFacetedFilter,
+  type DataTableFeatures,
+  dataTableFeatures,
+  DataTableFilterCard,
+  DataTablePanel,
+} from '@/components/data-table'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
 import { Badge, StatusBadge } from '@/components/ui/badge'
@@ -32,17 +43,22 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
 export function CmsAdaptersConfig() {
@@ -58,9 +74,7 @@ export function CmsAdaptersConfig() {
   const [vendors, setVendors] = useState<CmsVendorItem[]>([])
   const [adapters, setAdapters] = useState<CmsAdapterItem[]>([])
 
-  const selectedCms = search.cms || 'all'
-
-  // 新建 / 编辑版本元数据弹窗（严格对齐真实后端：无删除接口！）
+  // 新建 / 编辑版本元数据弹窗
   const [editOpen, setEditOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<CmsAdapterItem | null>(null)
   const [adCms, setAdCms] = useState('pbootcms')
@@ -72,50 +86,52 @@ export function CmsAdaptersConfig() {
   const [adSort, setAdSort] = useState(20)
   const [saving, setSaving] = useState(false)
 
-  // 上传 ZIP 适配包弹窗
+  // 上传 ZIP 适配包弹窗 & 厂商排序弹窗
   const [uploadTarget, setUploadTarget] = useState<CmsAdapterItem | null>(null)
+  const [vendorSortOpen, setVendorSortOpen] = useState(false)
 
   const loadAll = useCallback(async () => {
     try {
       const [vList, aList] = await Promise.all([
         cmsAdaptersAdminService.listVendors(),
-        cmsAdaptersAdminService.listAdapters(
-          selectedCms === 'all' ? undefined : selectedCms
-        ),
+        cmsAdaptersAdminService.listAdapters(),
       ])
       setVendors(vList)
       setAdapters(aList)
     } catch (err) {
       notifyAdminError(err, '加载站点 API 适配器失败')
     }
-  }, [selectedCms])
+  }, [])
 
   useEffect(() => {
     void loadAll()
   }, [loadAll])
 
-  const openEditor = (item?: CmsAdapterItem) => {
-    if (item) {
-      setEditingItem(item)
-      setAdCms(item.cms)
-      setAdVersionLabel(item.versionLabel)
-      setAdMinVer(item.minVersion)
-      setAdMaxVer(item.maxVersion)
-      setAdGuide(item.installGuide)
-      setAdNotes(item.notes)
-      setAdSort(item.sort)
-    } else {
-      setEditingItem(null)
-      setAdCms(selectedCms !== 'all' ? selectedCms : 'pbootcms')
-      setAdVersionLabel('')
-      setAdMinVer('')
-      setAdMaxVer('')
-      setAdGuide('')
-      setAdNotes('')
-      setAdSort(20)
-    }
-    setEditOpen(true)
-  }
+  const openEditor = useCallback(
+    (item?: CmsAdapterItem) => {
+      if (item) {
+        setEditingItem(item)
+        setAdCms(item.cms)
+        setAdVersionLabel(item.versionLabel)
+        setAdMinVer(item.minVersion)
+        setAdMaxVer(item.maxVersion)
+        setAdGuide(item.installGuide)
+        setAdNotes(item.notes)
+        setAdSort(item.sort)
+      } else {
+        setEditingItem(null)
+        setAdCms(search.cms || 'pbootcms')
+        setAdVersionLabel('')
+        setAdMinVer('')
+        setAdMaxVer('')
+        setAdGuide('')
+        setAdNotes('')
+        setAdSort(20)
+      }
+      setEditOpen(true)
+    },
+    [search.cms]
+  )
 
   const handleSaveAdapter = async () => {
     if (!adVersionLabel.trim()) {
@@ -139,7 +155,7 @@ export function CmsAdaptersConfig() {
       appMessage.success(
         editingItem
           ? '适配器版本说明已更新'
-          : '已创建草稿版本，请继续上传签名 .zip 适配包后开启上架'
+          : '已登记新版本，请上传 ZIP 适配包后开启上架'
       )
       setEditOpen(false)
       await loadAll()
@@ -150,7 +166,7 @@ export function CmsAdaptersConfig() {
     }
   }
 
-  const handleDownload = async (item: CmsAdapterItem) => {
+  const handleDownload = useCallback(async (item: CmsAdapterItem) => {
     try {
       const res = await cmsAdaptersAdminService.downloadPackage(item.id)
       const url = URL.createObjectURL(res.blob)
@@ -161,11 +177,214 @@ export function CmsAdaptersConfig() {
       a.click()
       a.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      appMessage.success(`已触发下载接口包 ${res.fileName}`)
+      appMessage.success(`已触发下载适配包 ${res.fileName}`)
     } catch (err) {
-      notifyAdminError(err, '下载 ZIP 接口包失败')
+      notifyAdminError(err, '下载适配包失败')
     }
-  }
+  }, [])
+
+  /* ==================== 6 列单行化标准表格 ==================== */
+  const columns = useMemo<ColumnDef<DataTableFeatures, CmsAdapterItem>[]>(
+    () => [
+      {
+        id: 'adapterEntity',
+        accessorFn: (r) => `${r.cmsName} ${r.cms} ${r.versionLabel} ${r.notes}`,
+        header: ({ column }) => (
+          <DataTableColumnHeader column={column} title='CMS 平台与适配器名' />
+        ),
+        cell: ({ row }) => {
+          const it = row.original
+          return (
+            <div className='flex max-w-[268px] min-w-[210px] items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {extractAvatarChar(it.cmsName, '站')}
+              </span>
+              <div className='flex min-w-0 flex-col gap-0.5'>
+                <button
+                  type='button'
+                  onClick={() => openEditor(it)}
+                  className='truncate text-start text-[14px] leading-5 font-medium text-foreground underline-offset-3 hover:text-primary hover:underline'
+                >
+                  {it.cmsName} 直推接口包
+                </button>
+                <div className='truncate font-mono text-xs text-[var(--foreground-muted)]'>
+                  {it.cms} · {it.notes || '官方标准免登录发布插件'}
+                </div>
+              </div>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+      {
+        accessorKey: 'versionLabel',
+        header: () => <span>版本号</span>,
+        cell: ({ row }) => (
+          <Badge variant='info' className='font-mono whitespace-nowrap'>
+            {row.original.versionLabel}
+          </Badge>
+        ),
+      },
+      {
+        id: 'compatRange',
+        accessorFn: (r) => `${r.minVersion || '*'} ~ ${r.maxVersion || '*'}`,
+        header: () => <span>兼容站点区间</span>,
+        cell: ({ row }) => (
+          <span className='font-mono text-[13px] whitespace-nowrap text-[var(--foreground-secondary)] tabular-nums'>
+            {row.original.minVersion || '*'} ~ {row.original.maxVersion || '*'}
+          </span>
+        ),
+      },
+      {
+        id: 'pkgState',
+        accessorFn: (r) => (r.packageReady ? 'ready' : 'pending'),
+        header: () => <span>ZIP 分发包状态</span>,
+        cell: ({ row }) => {
+          const it = row.original
+          if (it.packageReady && it.fileName) {
+            return (
+              <div className='inline-flex items-center gap-1.5 font-mono text-xs whitespace-nowrap text-foreground tabular-nums'>
+                <FileArchive className='size-3.5 shrink-0 text-primary' />
+                <span className='max-w-[170px] truncate'>{it.fileName}</span>
+                <span className='text-[var(--foreground-muted)]'>
+                  ({formatFileBytes(it.fileSize)})
+                </span>
+              </div>
+            )
+          }
+          return (
+            <Badge variant='warning' className='whitespace-nowrap'>
+              待上传分发包
+            </Badge>
+          )
+        },
+      },
+      {
+        accessorKey: 'status',
+        header: () => <span>上架状态</span>,
+        cell: ({ row }) => {
+          const it = row.original
+          return (
+            <div className='inline-flex items-center gap-2 whitespace-nowrap'>
+              <Switch
+                checked={it.status === 'active'}
+                disabled={!canUpdate}
+                onCheckedChange={async (checked) => {
+                  try {
+                    await cmsAdaptersAdminService.setStatus(
+                      it.id,
+                      checked ? 'active' : 'disabled'
+                    )
+                    appMessage.success(
+                      checked ? '适配包已上架开放下载' : '适配包已下架停用'
+                    )
+                    await loadAll()
+                  } catch (err) {
+                    notifyAdminError(err, '请先上传有效 ZIP 包后再开启上架')
+                  }
+                }}
+              />
+              <StatusBadge
+                tone={it.status === 'active' ? 'success' : 'neutral'}
+                label={it.status === 'active' ? '已上架' : '未上架'}
+              />
+            </div>
+          )
+        },
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'cmsFilter',
+        accessorKey: 'cms',
+        header: () => <span>CMS 平台</span>,
+        cell: ({ row }) => (
+          <span className='text-xs whitespace-nowrap'>
+            {row.original.cmsName}
+          </span>
+        ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+      },
+      {
+        id: 'actions',
+        header: () => <div className='text-end'>操作</div>,
+        meta: { className: 'text-end' },
+        cell: ({ row }) => {
+          const item = row.original
+          return (
+            <div className='flex items-center justify-end gap-0.5 whitespace-nowrap'>
+              {canUpload && (
+                <Button
+                  variant='ghost'
+                  size='xs'
+                  className='h-7 px-2 font-normal text-[var(--foreground-secondary)] hover:bg-primary/8 hover:text-primary'
+                  onClick={() => setUploadTarget(item)}
+                >
+                  上传包
+                </Button>
+              )}
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant='ghost'
+                    size='icon-xs'
+                    aria-label='更多适配器操作'
+                  >
+                    <MoreHorizontal className='size-4' />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align='end' className='w-44'>
+                  <DropdownMenuItem
+                    disabled={!item.packageReady}
+                    onClick={() => void handleDownload(item)}
+                  >
+                    <Download className='size-3.5' />
+                    下载 ZIP 分发包
+                  </DropdownMenuItem>
+                  {canUpdate && (
+                    <DropdownMenuItem onClick={() => openEditor(item)}>
+                      <Edit3 className='size-3.5' />
+                      编辑版本与安装说明
+                    </DropdownMenuItem>
+                  )}
+                  {canUpload && (
+                    <DropdownMenuItem onClick={() => setUploadTarget(item)}>
+                      <Upload className='size-3.5' />
+                      重新上传 ZIP 包
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          )
+        },
+        enableHiding: false,
+      },
+    ],
+    [canUpdate, canUpload, handleDownload, loadAll, openEditor]
+  )
+
+  const table = useTable({
+    features: dataTableFeatures,
+    data: adapters,
+    columns,
+    initialState: {
+      pagination: { pageIndex: 0, pageSize: 10 },
+      columnVisibility: { cmsFilter: false },
+    },
+  })
+
+  useEffect(() => {
+    const col = table.getColumn('cmsFilter')
+    if (!col) return
+    col.setFilterValue(search.cms ? [search.cms] : undefined)
+  }, [search.cms, table])
+
+  const cmsFacetOptions = useMemo(
+    () => vendors.map((v) => ({ label: v.name, value: v.cms })),
+    [vendors]
+  )
 
   return (
     <>
@@ -176,262 +395,105 @@ export function CmsAdaptersConfig() {
       />
 
       <Main>
-        <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-[296px_1fr]'>
-          {/* 左卡：11 大 CMS 建站系统厂商导航与排序 */}
-          <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-            <div className='flex items-center justify-between border-b border-[var(--row-border)] px-4 py-3'>
-              <div className='flex items-center gap-1.5 text-[13px] font-medium text-[var(--foreground-strong)]'>
-                <Webhook className='size-4 text-primary' />
-                <span>CMS 建站系统字典 ({vendors.length})</span>
-              </div>
-            </div>
+        <DataTableFilterCard
+          table={table}
+          searchKey='adapterEntity'
+          searchPlaceholder='搜索 CMS 平台名称、版本号或说明...'
+          hasExtraFilter={Boolean(search.cms)}
+          onResetExtra={() =>
+            void navigate({ to: '/cms-adapters', search: {}, replace: true })
+          }
+          extraLeft={
+            <DataTableFacetedFilter
+              column={table.getColumn('cmsFilter')}
+              title='CMS 平台'
+              options={cmsFacetOptions}
+            />
+          }
+          statusTabs={{
+            columnId: 'status',
+            allValue: 'all',
+            options: [
+              { value: 'all', label: '全部', count: adapters.length },
+              {
+                value: 'active',
+                label: '已上架',
+                count: adapters.filter((a) => a.status === 'active').length,
+                dotColor: 'var(--success)',
+              },
+              {
+                value: 'disabled',
+                label: '未上架',
+                count: adapters.filter((a) => a.status !== 'active').length,
+                dotColor: 'var(--g-400)',
+              },
+            ],
+          }}
+        />
 
-            <div className='divide-y divide-[var(--row-border)]'>
-              <button
-                type='button'
-                onClick={() =>
-                  void navigate({
-                    to: '/cms-adapters',
-                    search: {},
-                    replace: true,
-                  })
-                }
-                className={`flex w-full items-center justify-between px-4 py-2.5 text-start text-xs transition-colors ${
-                  selectedCms === 'all'
-                    ? 'bg-[var(--primary-subtle)] font-medium text-primary'
-                    : 'text-foreground hover:bg-[var(--surface-hover)]'
-                }`}
-              >
-                <span>全部 CMS 系统版本包</span>
-                <span className='font-mono tabular-nums'>
-                  {vendors.reduce((acc, v) => acc + v.adapterCount, 0)} 包
-                </span>
-              </button>
-
-              {vendors.map((v) => {
-                const active = selectedCms === v.cms
-                return (
-                  <div
-                    key={v.cms}
-                    className={`flex items-center justify-between gap-2 px-3.5 py-2 transition-colors ${
-                      active
-                        ? 'bg-[var(--primary-subtle)]'
-                        : 'hover:bg-[var(--surface-hover)]'
-                    }`}
-                  >
-                    <button
-                      type='button'
-                      onClick={() =>
-                        void navigate({
-                          to: '/cms-adapters',
-                          search: { cms: v.cms },
-                          replace: true,
-                        })
-                      }
-                      className='min-w-0 flex-1 text-start'
-                    >
-                      <div
-                        className={`truncate text-xs ${
-                          active
-                            ? 'font-medium text-primary'
-                            : 'text-foreground'
-                        }`}
-                      >
-                        {v.name}
-                      </div>
-                      <div className='font-mono text-[11px] text-[var(--foreground-muted)] tabular-nums'>
-                        {v.cms} · 上架 {v.activeCount}/{v.adapterCount}
-                      </div>
-                    </button>
-
-                    <NumberStepper
-                      size='xs'
-                      value={v.sort}
-                      min={1}
-                      max={999}
-                      step={10}
-                      disabled={!canUpdate}
-                      inputWidthClassName='w-10'
-                      ariaLabel={`${v.name} 排序`}
-                      onChange={async (next) => {
-                        await cmsAdaptersAdminService.updateVendorSort(
-                          v.cms,
-                          next
-                        )
-                        await loadAll()
-                      }}
-                    />
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-
-          {/* 右卡：适配器版本包列表（packageReady 防呆校验 + ZIP 魔数上传下载，无虚构删除按钮） */}
-          <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)] bg-[var(--surface)] shadow-[var(--shadow-card)]'>
-            <div className='flex flex-wrap items-center justify-between gap-2 border-b border-[var(--row-border)] px-4 py-3'>
-              <div>
-                <div className='text-[14px] font-medium text-[var(--foreground-strong)]'>
-                  免登录直推接口适配包版本库
-                </div>
-                <div className='text-xs text-[var(--foreground-tertiary)]'>
-                  必须先上传通过 <code className='font-mono'>0x50 0x4b</code> 魔数校验的 <code className='font-mono'>.zip</code> 压缩包（≤20MB），方可开启上架供终端客户下载安装
-                </div>
-              </div>
+        <DataTablePanel
+          table={table}
+          entityLabel='个站点适配器版本'
+          onRefresh={() => void loadAll()}
+          columnLabels={{
+            versionLabel: '版本号',
+            compatRange: '兼容站点区间',
+            pkgState: 'ZIP 分发包状态',
+            status: '上架状态',
+            cmsFilter: 'CMS 平台',
+          }}
+          actions={
+            <>
               {canUpdate && (
                 <Button size='sm' onClick={() => openEditor()}>
                   <Plus className='size-3.5' />
                   发布新适配器版本
                 </Button>
               )}
-            </div>
-
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>所属 CMS 与版本号</TableHead>
-                  <TableHead>兼容站点版本区间</TableHead>
-                  <TableHead>ZIP 接口包状态</TableHead>
-                  <TableHead>上架分发开关</TableHead>
-                  <TableHead className='text-end'>包上传与下载</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {adapters.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={5}
-                      className='py-10 text-center text-xs text-[var(--foreground-tertiary)]'
-                    >
-                      该 CMS 厂商下尚未登记任何接口适配包版本
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  adapters.map((item) => (
-                    <TableRow key={item.id}>
-                      <TableCell>
-                        <div className='text-[13px] font-medium text-foreground'>
-                          {item.versionLabel}
-                        </div>
-                        <div className='text-xs text-[var(--foreground-tertiary)]'>
-                          {item.cmsName}
-                        </div>
-                      </TableCell>
-                      <TableCell className='font-mono text-xs tabular-nums'>
-                        {item.minVersion || '*'} ~ {item.maxVersion || '*'}
-                      </TableCell>
-                      <TableCell>
-                        {item.packageReady && item.fileName ? (
-                          <div>
-                            <div className='flex items-center gap-1 font-mono text-xs text-foreground'>
-                              <FileArchive className='size-3.5 text-primary' />
-                              <span className='max-w-[190px] truncate'>
-                                {item.fileName}
-                              </span>
-                            </div>
-                            <div className='font-mono text-[11px] text-[var(--foreground-muted)] tabular-nums'>
-                              {formatFileBytes(item.fileSize)} · 已就绪
-                            </div>
-                          </div>
-                        ) : (
-                          <Badge variant='warning'>
-                            待上传 ZIP 包 (packageReady=false)
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <div className='flex items-center gap-2'>
-                          <Switch
-                            checked={item.status === 'active'}
-                            disabled={!canUpdate}
-                            onCheckedChange={async (checked) => {
-                              try {
-                                await cmsAdaptersAdminService.setStatus(
-                                  item.id,
-                                  checked ? 'active' : 'disabled'
-                                )
-                                appMessage.success(
-                                  checked ? '适配包已上架开放下载' : '适配包已下架停用'
-                                )
-                                await loadAll()
-                              } catch (err) {
-                                notifyAdminError(err, '上架状态变更被防呆规则拦截')
-                              }
-                            }}
-                          />
-                          <StatusBadge
-                            tone={
-                              item.status === 'active' ? 'success' : 'neutral'
-                            }
-                            label={
-                              item.status === 'active' ? '已上架' : '未上架'
-                            }
-                          />
-                        </div>
-                      </TableCell>
-                      <TableCell className='text-end'>
-                        <div className='flex items-center justify-end gap-1'>
-                          {canUpload && (
-                            <Button
-                              variant='outline'
-                              size='xs'
-                              onClick={() => setUploadTarget(item)}
-                            >
-                              <Upload className='size-3.5' />
-                              上传包
-                            </Button>
-                          )}
-                          <Button
-                            variant='ghost'
-                            size='xs'
-                            disabled={!item.packageReady}
-                            onClick={() => void handleDownload(item)}
-                          >
-                            <Download className='size-3.5' />
-                            下载
-                          </Button>
-                          {canUpdate && (
-                            <Button
-                              variant='ghost'
-                              size='icon-xs'
-                              aria-label='编辑版本说明'
-                              onClick={() => openEditor(item)}
-                            >
-                              <Edit3 className='size-3.5' />
-                            </Button>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </div>
+              <Button
+                variant='outline'
+                size='sm'
+                onClick={() => setVendorSortOpen(true)}
+              >
+                <SlidersHorizontal className='size-3.5' />
+                CMS 平台排序 ({vendors.length})
+              </Button>
+            </>
+          }
+        />
       </Main>
 
-      {/* 560px 新建 / 编辑适配器版本弹窗 */}
+      {/* 新建 / 编辑适配器版本弹窗 */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent size='sm'>
           <DialogHeader>
             <DialogTitle>
-              {editingItem ? '编辑适配器版本说明' : '登记新 CMS 适配器版本'}
+              {editingItem ? '编辑适配器版本说明' : '发布新站点适配器版本'}
             </DialogTitle>
             <DialogDescription>
-              真实后端仅开放新增、更新、上传压缩包与上下架，不提供物理删除以免破坏存量站点升级指引。
+              维护客户端免登录直推插件的兼容版本区间与站点部署指引，历史归档版本仅做下架保留以确保升级连续性。
             </DialogDescription>
           </DialogHeader>
           <div className='space-y-3.5'>
             <div className='grid grid-cols-2 gap-3'>
               <div className='space-y-1.5'>
-                <Label>所属 CMS 厂商标识</Label>
-                <Input
+                <Label>所属 CMS 平台</Label>
+                <Select
                   value={adCms}
                   disabled={Boolean(editingItem)}
-                  onChange={(e) => setAdCms(e.target.value)}
-                  className='font-mono'
-                />
+                  onValueChange={setAdCms}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {vendors.map((v) => (
+                      <SelectItem key={v.cms} value={v.cms}>
+                        {v.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className='space-y-1.5'>
                 <Label>版本号标签</Label>
@@ -442,7 +504,7 @@ export function CmsAdaptersConfig() {
                 />
               </div>
               <div className='space-y-1.5'>
-                <Label>最低兼容 CMS 版本</Label>
+                <Label>最低兼容站点版本</Label>
                 <Input
                   value={adMinVer}
                   onChange={(e) => setAdMinVer(e.target.value)}
@@ -451,7 +513,7 @@ export function CmsAdaptersConfig() {
                 />
               </div>
               <div className='space-y-1.5'>
-                <Label>最高兼容 CMS 版本</Label>
+                <Label>最高兼容站点版本</Label>
                 <Input
                   value={adMaxVer}
                   onChange={(e) => setAdMaxVer(e.target.value)}
@@ -470,7 +532,7 @@ export function CmsAdaptersConfig() {
               />
             </div>
             <div className='space-y-1.5'>
-              <Label>版本变更说明 (notes)</Label>
+              <Label>版本更新摘要</Label>
               <Input
                 value={adNotes}
                 onChange={(e) => setAdNotes(e.target.value)}
@@ -496,7 +558,7 @@ export function CmsAdaptersConfig() {
         </DialogContent>
       </Dialog>
 
-      {/* 560px 上传 .zip 适配包弹窗（集成 UploadDropzone 0x50 0x4b 魔数与 20MB 校验） */}
+      {/* 上传 .zip 适配包弹窗 */}
       <Dialog
         open={Boolean(uploadTarget)}
         onOpenChange={(op) => !op && setUploadTarget(null)}
@@ -504,10 +566,11 @@ export function CmsAdaptersConfig() {
         <DialogContent size='sm'>
           <DialogHeader>
             <DialogTitle>
-              上传 ZIP 接口包 · {uploadTarget?.cmsName} ({uploadTarget?.versionLabel})
+              上传 ZIP 分发包 · {uploadTarget?.cmsName} (
+              {uploadTarget?.versionLabel})
             </DialogTitle>
             <DialogDescription>
-              POST /api/system/cms-adapters/{uploadTarget?.id}/package · 强制校验 .zip 扩展名、PK 魔数头（0x50 0x4b）与 20MB 上限。
+              自动核验标准 .zip 压缩包文件头签名与 20MB 体积上限，验证通过后即可上架开放客户端下载。
             </DialogDescription>
           </DialogHeader>
 
@@ -534,6 +597,47 @@ export function CmsAdaptersConfig() {
             />
           )}
 
+          <DialogFooter showCloseButton />
+        </DialogContent>
+      </Dialog>
+
+      {/* CMS 厂商展示排序管理弹窗 */}
+      <Dialog open={vendorSortOpen} onOpenChange={setVendorSortOpen}>
+        <DialogContent size='sm'>
+          <DialogHeader>
+            <DialogTitle>CMS 建站平台展示顺序管理</DialogTitle>
+            <DialogDescription>
+              调整终端客户工作台「新建网站绑定」页面的建站系统优先排列顺序。
+            </DialogDescription>
+          </DialogHeader>
+          <div className='max-h-[360px] divide-y divide-[var(--row-border)] overflow-y-auto rounded-[8px] border border-[var(--surface-border)]'>
+            {vendors.map((v) => (
+              <div
+                key={v.cms}
+                className='flex items-center justify-between px-3.5 py-2.5 text-xs'
+              >
+                <div>
+                  <div className='font-medium text-foreground'>{v.name}</div>
+                  <div className='font-mono text-[11px] text-[var(--foreground-muted)]'>
+                    {v.cms} · 已上架 {v.activeCount}/{v.adapterCount} 个版本
+                  </div>
+                </div>
+                <NumberStepper
+                  size='xs'
+                  value={v.sort}
+                  min={1}
+                  max={999}
+                  step={10}
+                  disabled={!canUpdate}
+                  inputWidthClassName='w-12'
+                  onChange={async (next) => {
+                    await cmsAdaptersAdminService.updateVendorSort(v.cms, next)
+                    await loadAll()
+                  }}
+                />
+              </div>
+            ))}
+          </div>
           <DialogFooter showCloseButton />
         </DialogContent>
       </Dialog>
