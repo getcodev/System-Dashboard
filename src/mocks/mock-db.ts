@@ -2,132 +2,181 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import type { TrackerSlot } from '@/components/telemetry'
 
-export type ClientState = 'active' | 'trial' | 'expiring' | 'expired' | 'disabled'
-export type PlanCode = 'flagship' | 'pro' | 'standard' | 'trial'
+export type ClientState = 'active' | 'expiring' | 'trial' | 'disabled'
+export type PlanCode = 'flagship' | 'pro' | 'basic' | 'trial'
+export type PlanBadgeTone = 'primary' | 'info' | 'neutral' | 'warning'
 
 export interface PlanDefinition {
   code: PlanCode
   name: string
-  productName: string
+  tone: PlanBadgeTone
   priceRmb: number
   durationLabel: string
-  websiteLimit: number
+  siteLimit: number
+  mediaLimit: number
   dailyPublishQuota: number | null
-  allowWebPublish: boolean
-  allowDesktopPublish: boolean
   includedCredits: number
 }
 
 export const PLAN_CATALOG: PlanDefinition[] = [
   {
     code: 'flagship',
-    name: '旗舰矩阵版',
-    productName: '星辰发全渠道云',
+    name: '旗舰版',
+    tone: 'primary',
     priceRmb: 6980,
     durationLabel: '12个月',
-    websiteLimit: 30,
+    siteLimit: 20,
+    mediaLimit: 50,
     dailyPublishQuota: null,
-    allowWebPublish: true,
-    allowDesktopPublish: true,
     includedCredits: 500000,
   },
   {
     code: 'pro',
-    name: '专业增长版',
-    productName: '星辰发全渠道云',
+    name: '专业版',
+    tone: 'info',
     priceRmb: 2980,
     durationLabel: '12个月',
-    websiteLimit: 10,
+    siteLimit: 8,
+    mediaLimit: 20,
     dailyPublishQuota: 500,
-    allowWebPublish: true,
-    allowDesktopPublish: true,
     includedCredits: 180000,
   },
   {
-    code: 'standard',
-    name: '标准企宣版',
-    productName: '星辰发官网引擎',
+    code: 'basic',
+    name: '基础版',
+    tone: 'neutral',
     priceRmb: 1280,
     durationLabel: '12个月',
-    websiteLimit: 3,
+    siteLimit: 3,
+    mediaLimit: 8,
     dailyPublishQuota: 150,
-    allowWebPublish: true,
-    allowDesktopPublish: true,
     includedCredits: 60000,
   },
   {
     code: 'trial',
-    name: '体验试用版',
-    productName: '星辰发体验计划',
+    name: '试用版',
+    tone: 'warning',
     priceRmb: 0,
     durationLabel: '7天',
-    websiteLimit: 1,
+    siteLimit: 1,
+    mediaLimit: 3,
     dailyPublishQuota: 30,
-    allowWebPublish: false,
-    allowDesktopPublish: true,
-    includedCredits: 3000,
+    includedCredits: 2000,
   },
 ]
 
-export interface ClientAuditLog {
+export const CUSTOMER_INDUSTRIES = [
+  '智能制造',
+  '美妆个护',
+  '餐饮连锁',
+  '企业财税',
+  '跨境电商',
+  '医疗健康',
+  '职业教育',
+  '文旅酒店',
+] as const
+
+export interface CustomerLedgerEntry {
   id: string
-  action: string
-  operator: string
-  beforePlan: string
-  afterPlan: string
-  reason: string
-  createdAt: string
+  time: string
+  scene: string
+  delta: number
+  balanceAfter: number
+  idemKey?: string
 }
 
-export interface MockClient {
-  id: number
+export interface CustomerAuditItem {
+  id: string
+  tone: 'primary' | 'success' | 'danger' | 'neutral'
+  icon: 'edit' | 'coins' | 'lock' | 'ban'
+  title: string
+  detail: string
+  time: string
+}
+
+export interface BoundMediaAccount {
+  platform: string
+  account: string
+  valid: boolean
+}
+
+export interface MockCustomer {
+  id: string
+  name: string
   username: string
-  companyName: string
-  companyShortName: string
-  contactName: string
-  phone: string
   industry: string
-  website: string
   address: string
   planCode: PlanCode
   planName: string
+  planTone: PlanBadgeTone
   state: ClientState
-  websiteUsed: number
-  websiteLimit: number
-  mediaAccountCount: number
-  dailyPublishQuota: number | null
-  todayPublished: number
-  totalPublished: number
-  creditsBalance: number
-  creditsFrozen: number
-  creditsConsumed: number
-  allowWebPublish: boolean
-  allowDesktopPublish: boolean
-  allowCustomModel: boolean
-  allowCustomStorage: boolean
-  startedAt: string
-  expiresAt: string
-  lastLoginAt: string
+  siteUsed: number
+  siteLimit: number
+  mediaUsed: number
+  mediaLimit: number
+  kbUsedGb: number
+  kbLimitGb: number
+  credits: number
+  paid: boolean
+  expire: string
+  active: string
   platformLimits: Record<string, number>
-  logs: ClientAuditLog[]
+  boundAccounts: BoundMediaAccount[]
+  ledger: CustomerLedgerEntry[]
+  logs: CustomerAuditItem[]
 }
 
 export interface ModelChannelItem {
   id: string
   name: string
   provider: string
-  modelCode: string
-  roleLabel: string
+  model: string
   enabled: boolean
   cooling: boolean
-  inputPriceRmb: number
-  outputPriceRmb: number
-  dailyQuotaRmb: number
-  usedTodayRmb: number
-  todayCalls: number
-  successRate: number
-  avgLatencyMs: number
+  rpm: number
+  calls: number
+  rate: number
+  latency: string
+  quota: number
+  used: number
+  apiKeyMasked: string
+  apiKeyRaw: string
   slots24h: TrackerSlot[]
+}
+
+export type KycRiskLevel = 'ok' | 'warn' | 'bad'
+
+export interface KycApprovalItem {
+  id: string
+  name: string
+  type: '企业' | '个人'
+  person: string
+  tenantId: string
+  maskedDocNo: string
+  wait: string
+  status: 'pending' | 'approved' | 'rejected'
+  doneAt?: string
+  rejectReasons?: string[]
+  rejectNote?: string
+  risk: Array<{ level: KycRiskLevel; text: string }>
+}
+
+export interface DashTaskItem {
+  id: string
+  title: string
+  client: string
+  channel: string
+  credits: string
+  statusLabel: string
+  statusTone: 'success' | 'info' | 'warning'
+  time: string
+}
+
+export interface CurrentSessionUser {
+  name: string
+  account: string
+  role: string
+  realm: 'admin' | 'client'
 }
 
 export interface PromptInstructionConfig {
@@ -150,302 +199,480 @@ export interface StorageConfigState {
   forceHttps: boolean
 }
 
-const SAMPLE_COMPANIES: Array<{
-  username: string
-  company: string
-  short: string
-  contact: string
-  phone: string
-  industry: string
-  plan: PlanCode
-  state: ClientState
-  credits: number
-  frozen: number
-  todayPub: number
-  totalPub: number
-  sites: number
-  media: number
-  expires: string
-}> = [
-  { username: 'hengtai_mfg', company: '苏州恒泰精密机械有限公司', short: '恒泰精密', contact: '周建明', phone: '13812648820', industry: '工业制造', plan: 'flagship', state: 'active', credits: 384200, frozen: 1800, todayPub: 142, totalPub: 18420, sites: 18, media: 24, expires: '2027-09-15 23:59' },
-  { username: 'beian_beauty', company: '杭州北岸生物护肤科技', short: '北岸美妆', contact: '林知夏', phone: '13957120491', industry: '美妆个护', plan: 'pro', state: 'active', credits: 126500, frozen: 640, todayPub: 86, totalPub: 9310, sites: 7, media: 14, expires: '2027-06-30 23:59' },
-  { username: 'jincheng_law', company: '北京谨诚律师事务所', short: '谨诚律所', contact: '陈律', phone: '13601183920', industry: '法律服务', plan: 'pro', state: 'expiring', credits: 19400, frozen: 0, todayPub: 34, totalPub: 4820, sites: 4, media: 9, expires: '2027-01-05 23:59' },
-  { username: 'senhe_home', company: '佛山森和全屋定制家居', short: '森和家居', contact: '梁志远', phone: '13728501933', industry: '家居建材', plan: 'standard', state: 'active', credits: 42800, frozen: 320, todayPub: 28, totalPub: 3190, sites: 3, media: 6, expires: '2027-08-12 23:59' },
-  { username: 'zhixing_edu', company: '上海知行职业技能培训中心', short: '知行教育', contact: '许清雯', phone: '13524198022', industry: '教育培训', plan: 'pro', state: 'active', credits: 94100, frozen: 480, todayPub: 64, totalPub: 7650, sites: 6, media: 12, expires: '2027-05-20 23:59' },
-  { username: 'huahang_cargo', company: '深圳华航跨境供应链管理', short: '华航供应链', contact: '郑凯', phone: '18675529104', industry: '跨境物流', plan: 'flagship', state: 'active', credits: 452000, frozen: 2400, todayPub: 196, totalPub: 26840, sites: 24, media: 31, expires: '2027-11-01 23:59' },
-  { username: 'ruide_tax', company: '成都瑞德财税咨询集团', short: '瑞德财税', contact: '唐敏', phone: '13880427195', industry: '企服财税', plan: 'standard', state: 'expiring', credits: 6250, frozen: 0, todayPub: 19, totalPub: 2740, sites: 3, media: 5, expires: '2027-01-04 23:59' },
-  { username: 'yikang_dental', company: '广州颐康数字化口腔门诊', short: '颐康口腔', contact: '何院长', phone: '13922187402', industry: '医疗健康', plan: 'pro', state: 'active', credits: 78300, frozen: 160, todayPub: 42, totalPub: 5120, sites: 5, media: 8, expires: '2027-04-18 23:59' },
-  { username: 'qinghe_food', company: '厦门青禾餐饮连锁管理', short: '青禾餐饮', contact: '吴昊', phone: '15959241183', industry: '餐饮连锁', plan: 'trial', state: 'trial', credits: 2180, frozen: 0, todayPub: 12, totalPub: 48, sites: 1, media: 2, expires: '2027-01-06 18:00' },
-  { username: 'zhongke_solar', company: '无锡中科光伏储能设备', short: '中科储能', contact: '顾工', phone: '13961783301', industry: '新能源', plan: 'flagship', state: 'active', credits: 298400, frozen: 960, todayPub: 118, totalPub: 14900, sites: 15, media: 19, expires: '2027-10-10 23:59' },
-  { username: 'lanhai_soft', company: '南京蓝海工业软件科技', short: '蓝海软件', contact: '沈哲', phone: '13770654418', industry: '企业软件', plan: 'trial', state: 'trial', credits: 2840, frozen: 0, todayPub: 8, totalPub: 22, sites: 1, media: 3, expires: '2027-01-05 14:30' },
-  { username: 'hongda_pack', company: '东莞宏达环保包装制品', short: '宏达包装', contact: '刘强', phone: '13686025519', industry: '工业制造', plan: 'standard', state: 'expired', credits: 410, frozen: 0, todayPub: 0, totalPub: 1890, sites: 3, media: 4, expires: '2026-12-20 23:59' },
-  { username: 'xingyu_travel', company: '昆明行屿定制文旅有限公司', short: '行屿文旅', contact: '杨舒', phone: '13888192044', industry: '文旅酒旅', plan: 'standard', state: 'active', credits: 35900, frozen: 0, todayPub: 26, totalPub: 2410, sites: 2, media: 7, expires: '2027-07-08 23:59' },
-  { username: 'boya_ip', company: '武汉博雅知识产权代理', short: '博雅知产', contact: '宋明辉', phone: '13971048832', industry: '企服财税', plan: 'pro', state: 'active', credits: 112000, frozen: 320, todayPub: 53, totalPub: 6340, sites: 8, media: 11, expires: '2027-06-12 23:59' },
-  { username: 'jiuzhou_cold', company: '郑州九州冷链仓储设备', short: '九州冷链', contact: '赵鹏', phone: '13598014729', industry: '工业制造', plan: 'standard', state: 'disabled', credits: 0, frozen: 0, todayPub: 0, totalPub: 940, sites: 2, media: 2, expires: '2026-11-15 23:59' },
-  { username: 'weilai_auto', company: '重庆蔚徕汽车零部件制造', short: '蔚徕汽配', contact: '蒋涛', phone: '13629741088', industry: '汽车配件', plan: 'pro', state: 'active', credits: 143600, frozen: 720, todayPub: 77, totalPub: 8920, sites: 9, media: 13, expires: '2027-08-29 23:59' },
-  { username: 'mingde_arch', company: '西安明德建筑工程设计院', short: '明德设计', contact: '韩峰', phone: '13891826640', industry: '建筑工程', plan: 'standard', state: 'active', credits: 28700, frozen: 0, todayPub: 21, totalPub: 1980, sites: 3, media: 5, expires: '2027-03-25 23:59' },
-  { username: 'yunfan_hr', company: '宁波云帆灵活用工服务', short: '云帆人力', contact: '邵佳', phone: '13757429901', industry: '企服财税', plan: 'trial', state: 'trial', credits: 1650, frozen: 0, todayPub: 15, totalPub: 61, sites: 1, media: 2, expires: '2027-01-04 20:00' },
-  { username: 'taihe_agro', company: '潍坊泰禾现代农业装备', short: '泰禾农机', contact: '王海涛', phone: '13953618824', industry: '现代农业', plan: 'standard', state: 'expired', credits: 120, frozen: 0, todayPub: 0, totalPub: 1450, sites: 2, media: 3, expires: '2026-12-26 23:59' },
-  { username: 'chenxi_med', company: '长沙晨曦康复医疗器械', short: '晨曦医疗', contact: '彭莉', phone: '13873145590', industry: '医疗健康', plan: 'pro', state: 'expiring', credits: 14200, frozen: 0, todayPub: 31, totalPub: 4290, sites: 5, media: 8, expires: '2027-01-06 23:59' },
-  { username: 'haichuan_chem', company: '青岛海川特种新材料', short: '海川新材', contact: '崔志强', phone: '13605327198', industry: '化工新材', plan: 'flagship', state: 'active', credits: 319000, frozen: 1120, todayPub: 129, totalPub: 15780, sites: 16, media: 20, expires: '2027-10-22 23:59' },
-  { username: 'juxin_laser', company: '济南聚鑫光纤激光切割机', short: '聚鑫激光', contact: '孙磊', phone: '13589023411', industry: '工业制造', plan: 'pro', state: 'active', credits: 88900, frozen: 400, todayPub: 58, totalPub: 6810, sites: 7, media: 10, expires: '2027-05-14 23:59' },
-  { username: 'anxin_clean', company: '合肥安心洁净室净化工程', short: '安心净化', contact: '方敏', phone: '13955182034', industry: '建筑工程', plan: 'standard', state: 'active', credits: 47200, frozen: 0, todayPub: 24, totalPub: 2630, sites: 3, media: 6, expires: '2027-07-19 23:59' },
-  { username: 'star_display', company: '深圳星耀商用显示大屏', short: '星耀商显', contact: '罗文博', phone: '18575503392', industry: '电子硬件', plan: 'pro', state: 'disabled', credits: 3400, frozen: 0, todayPub: 0, totalPub: 1120, sites: 4, media: 5, expires: '2027-02-10 23:59' },
+// Deterministic PRNG matching Draft 3.6 pages.js seed so data is crisp and stable
+function createSeededRand(seed = 42) {
+  let s = seed
+  return () => {
+    s = (s * 1664525 + 1013904223) % 4294967296
+    return s / 4294967296
+  }
+}
+
+const NAMES = [
+  '杭州云帆科技',
+  '深圳星河传媒',
+  '成都锦城食品',
+  '上海序列网络',
+  '广州南方美业',
+  '北京知行教育',
+  '苏州园林文旅',
+  '武汉光谷医疗',
+  '厦门海峡物流',
+  '长沙湘味餐饮',
+  '青岛海风商贸',
+  '南京紫金企服',
 ]
 
-function buildInitialClients(): MockClient[] {
-  return SAMPLE_COMPANIES.map((c, idx) => {
-    const plan = PLAN_CATALOG.find((p) => p.code === c.plan)!
+function buildInitialCustomers(): MockCustomer[] {
+  const rand = createSeededRand(202701)
+  return Array.from({ length: 57 }, (_, i) => {
+    const plan = PLAN_CATALOG[i % 9 === 3 ? 3 : i % 3]!
+    const state: ClientState =
+      plan.code === 'trial'
+        ? 'trial'
+        : i % 11 === 4
+          ? 'disabled'
+          : i % 8 === 2
+            ? 'expiring'
+            : 'active'
+    const siteUsed = Math.min(
+      plan.siteLimit,
+      Math.max(1, Math.round(plan.siteLimit * (0.35 + rand() * 0.65)))
+    )
+    const mediaUsed = Math.min(
+      plan.mediaLimit,
+      Math.max(1, Math.round(plan.mediaLimit * (0.3 + rand() * 0.68)))
+    )
+    const paid = plan.code !== 'trial' && i % 6 !== 5
+    const credits = paid ? Math.round(1800 + rand() * 420000) : 2000
+    const baseName = NAMES[i % NAMES.length]!
+    const fullName =
+      baseName +
+      (i >= NAMES.length ? `（${Math.floor(i / NAMES.length) + 1}分部）` : '')
+    const id = `C${20240 + i * 7}`
+
     return {
-      id: 1001 + idx,
-      username: c.username,
-      companyName: c.company,
-      companyShortName: c.short,
-      contactName: c.contact,
-      phone: c.phone,
-      industry: c.industry,
-      website: `https://www.${c.username.replace('_', '')}.cn`,
-      address: `${c.company.slice(0, 2)}市高新技术产业开发区星辰大道 ${18 + idx} 号`,
+      id,
+      name: fullName,
+      username: `u${138000 + i * 37}`,
+      industry: CUSTOMER_INDUSTRIES[i % CUSTOMER_INDUSTRIES.length]!,
+      address: `${baseName.slice(0, 2)}市高新区星辰科创园 ${16 + i} 号`,
       planCode: plan.code,
       planName: plan.name,
-      state: c.state,
-      websiteUsed: c.sites,
-      websiteLimit: plan.websiteLimit,
-      mediaAccountCount: c.media,
-      dailyPublishQuota: plan.dailyPublishQuota,
-      todayPublished: c.todayPub,
-      totalPublished: c.totalPub,
-      creditsBalance: c.credits,
-      creditsFrozen: c.frozen,
-      creditsConsumed: Math.round(c.totalPub * 28.5),
-      allowWebPublish: plan.allowWebPublish,
-      allowDesktopPublish: plan.allowDesktopPublish,
-      allowCustomModel: plan.code === 'flagship' || plan.code === 'pro',
-      allowCustomStorage: plan.code === 'flagship',
-      startedAt: '2026-06-15 10:00',
-      expiresAt: c.expires,
-      lastLoginAt: `12-31 ${String(8 + (idx % 12)).padStart(2, '0')}:${String((idx * 13) % 60).padStart(2, '0')}`,
+      planTone: plan.tone,
+      state,
+      siteUsed,
+      siteLimit: plan.siteLimit,
+      mediaUsed,
+      mediaLimit: plan.mediaLimit,
+      kbUsedGb: 6.4,
+      kbLimitGb: 10,
+      credits,
+      paid,
+      expire: `2027-${String(1 + (i % 12)).padStart(2, '0')}-${String(
+        3 + (i % 25)
+      ).padStart(2, '0')}`,
+      active: ['刚刚', '5 分钟前', '28 分钟前', '今天 09:15', '昨天', '3 天前'][
+        i % 6
+      ]!,
       platformLimits: {
-        baijiahao: plan.code === 'flagship' ? 20 : 8,
-        wechat_mp: plan.code === 'flagship' ? 10 : 5,
-        toutiao: 10,
-        sohu: 5,
-        netease: 6,
-        meipian: 3,
+        baijiahao: Math.min(15, plan.mediaLimit),
+        wechat_mp: Math.min(8, plan.mediaLimit),
+        toutiao: Math.min(10, plan.mediaLimit),
+        sohu: Math.min(6, plan.mediaLimit),
+        netease: Math.min(6, plan.mediaLimit),
+        meipian: Math.min(4, plan.mediaLimit),
+        xiaohongshu: Math.min(6, plan.mediaLimit),
+        zhihu: Math.min(5, plan.mediaLimit),
+        bilibili: Math.min(3, plan.mediaLimit),
+        douyin: Math.min(6, plan.mediaLimit),
+        channels: Math.min(3, plan.mediaLimit),
+        kuaishou: Math.min(4, plan.mediaLimit),
+        eastmoney: Math.min(2, plan.mediaLimit),
+        ctrip: Math.min(2, plan.mediaLimit),
       },
+      boundAccounts: [
+        { platform: '抖音企业号', account: 'dy_cloud_01', valid: true },
+        { platform: '小红书专业号', account: 'xhs_brand_02', valid: false },
+        { platform: '微信公众号', account: 'mp_official', valid: true },
+        { platform: '百家号', account: 'bjh_matrix_1', valid: true },
+        { platform: '知乎机构号', account: 'zh_enterprise', valid: true },
+      ],
+      ledger: [
+        {
+          id: `${id}-l1`,
+          time: '12-31 18:20',
+          scene: 'SEO 深度文章生成',
+          delta: -320,
+          balanceAfter: credits,
+        },
+        {
+          id: `${id}-l2`,
+          time: '12-31 09:02',
+          scene: '管理员手工调增',
+          delta: 50000,
+          balanceAfter: credits + 320,
+          idemKey: 'idem_7f3a9c',
+        },
+        {
+          id: `${id}-l3`,
+          time: '12-30 21:47',
+          scene: '多平台差异化改写',
+          delta: -840,
+          balanceAfter: Math.max(0, credits - 49680),
+        },
+        {
+          id: `${id}-l4`,
+          time: '12-30 10:15',
+          scene: '知识库文档蒸馏',
+          delta: -280,
+          balanceAfter: Math.max(0, credits - 48840),
+        },
+      ],
       logs: [
         {
-          id: `log-${idx}-1`,
-          action: '开户开通套餐',
-          operator: '林管理员',
-          beforePlan: '无',
-          afterPlan: plan.name,
-          reason: '企业签约正式开通全渠道内容引擎',
-          createdAt: '2026-06-15 10:02:18',
+          id: `${id}-a1`,
+          tone: 'primary',
+          icon: 'edit',
+          title: '林管理员 升级订阅套餐',
+          detail: `基础版 → ${plan.name}`,
+          time: '12-28 14:02',
+        },
+        {
+          id: `${id}-a2`,
+          tone: 'success',
+          icon: 'coins',
+          title: '林管理员 调增算力 +50,000 点',
+          detail: '原因：年度签约赠送 · idem_7f3a9c',
+          time: '12-31 09:02',
+        },
+        {
+          id: `${id}-a3`,
+          tone: 'neutral',
+          icon: 'lock',
+          title: '客户自助重置登录密码',
+          detail: 'IP 115.236.•••.42',
+          time: '12-20 11:40',
         },
       ],
     }
   })
 }
 
-function build24hSlots(seed: number, coolingHour?: number, downHour?: number): TrackerSlot[] {
-  return Array.from({ length: 24 }, (_, h) => {
-    const hourStr = `${String(h).padStart(2, '0')}:00 - ${String(h).padStart(2, '0')}:59`
-    if (downHour === h) {
+export function makeChannelSlots(
+  rowIdx: number,
+  enabled: boolean,
+  rate: number,
+  calls: number
+): TrackerSlot[] {
+  return Array.from({ length: 24 }, (_, i) => {
+    const h0 = `${String(i).padStart(2, '0')}:00`
+    const h1 = `${String((i + 1) % 24).padStart(2, '0')}:00`
+    if (!enabled && i > 18) {
       return {
-        key: `${seed}-${h}`,
+        key: `${rowIdx}-${i}`,
+        status: 'idle',
+        label: `${h0}–${h1} · 通道已切出`,
+      }
+    }
+    if (rowIdx === 0 && i > 20) {
+      return {
+        key: `${rowIdx}-${i}`,
         status: 'down',
-        label: `${hourStr} · 上游超时熔断`,
-        detail: '成功率 64.2% · 已自动切流至备用通道',
+        label: `${h0}–${h1} · 预算触警`,
+        detail: '已自动限流切备路 11 次',
       }
     }
-    if (coolingHour === h || (coolingHour !== undefined && h === coolingHour + 1)) {
+    if (rowIdx === 1 && (i === 9 || i === 15)) {
       return {
-        key: `${seed}-${h}`,
+        key: `${rowIdx}-${i}`,
         status: 'degraded',
-        label: `${hourStr} · 429 速率限制冷却`,
-        detail: '成功率 94.8% · 平均首字响应 1,420ms',
+        label: `${h0}–${h1} · 成功率 96.8%`,
+        detail: '上游网关瞬时抖动 · 首字 2.4s',
       }
     }
-    const rate = (99.4 + ((seed + h) % 6) * 0.1).toFixed(1)
-    const latency = 420 + ((seed * 37 + h * 29) % 310)
     return {
-      key: `${seed}-${h}`,
+      key: `${rowIdx}-${i}`,
       status: 'operational',
-      label: `${hourStr} · 运行正常`,
-      detail: `成功率 ${rate}% · 平均耗时 ${latency}ms`,
+      label: `${h0}–${h1} · 成功率 ${rate}%`,
+      detail: `调度 ${Math.max(8, Math.round(calls / 24))} 次`,
     }
   })
 }
 
 function buildInitialChannels(): ModelChannelItem[] {
-  return [
+  const raw = [
     {
-      id: 'ch-doubao-lite',
-      name: '火山方舟 · 默认主力生成池 A',
-      provider: '豆包 / 火山方舟',
-      modelCode: 'doubao-seed-2-1-lite-260915',
-      roleLabel: '长文主力',
+      id: 'ch-ds',
+      name: 'DeepSeek-V3 官方主力池',
+      provider: 'DeepSeek API · 华东直连',
+      model: 'deepseek-chat',
       enabled: true,
       cooling: false,
-      inputPriceRmb: 0.8,
-      outputPriceRmb: 2.7,
-      dailyQuotaRmb: 300,
-      usedTodayRmb: 258.4,
-      todayCalls: 4820,
-      successRate: 99.6,
-      avgLatencyMs: 540,
-      slots24h: build24hSlots(1),
+      rpm: 600,
+      calls: 8420,
+      rate: 99.64,
+      latency: '1.1s',
+      quota: 1200,
+      used: 984,
+      apiKeyMasked: 'sk-ds-••••••••••••9a2f',
+      apiKeyRaw: 'sk-ds-8f2a9c41d7e0b3159a2f',
     },
     {
-      id: 'ch-deepseek-v4',
-      name: 'DeepSeek 官方直连 · 深度推理池',
-      provider: 'DeepSeek',
-      modelCode: 'deepseek-v4-pro',
-      roleLabel: '深度写作 / 审校',
+      id: 'ch-qw',
+      name: '通义千问 Qwen-Max 企业池',
+      provider: '阿里云百炼 · 主备双活',
+      model: 'qwen-max-latest',
+      enabled: true,
+      cooling: false,
+      rpm: 480,
+      calls: 4190,
+      rate: 99.41,
+      latency: '1.3s',
+      quota: 1000,
+      used: 640,
+      apiKeyMasked: 'sk-qw-••••••••••••4c1e',
+      apiKeyRaw: 'sk-qw-53b91a82e6c0d4124c1e',
+    },
+    {
+      id: 'ch-db',
+      name: '豆包 Doubao-Pro 高并发池',
+      provider: '火山方舟 · 高速节点',
+      model: 'doubao-1.5-pro-32k',
+      enabled: true,
+      cooling: false,
+      rpm: 800,
+      calls: 1840,
+      rate: 99.88,
+      latency: '0.8s',
+      quota: 800,
+      used: 328,
+      apiKeyMasked: 'sk-db-••••••••••••7b0d',
+      apiKeyRaw: 'sk-db-19e47c20a8f5b3117b0d',
+    },
+    {
+      id: 'ch-4o',
+      name: 'GPT-4o 海外高阶备路',
+      provider: 'Azure OpenAI · 冷却待命',
+      model: 'gpt-4o-2024-11',
       enabled: true,
       cooling: true,
-      inputPriceRmb: 2.0,
-      outputPriceRmb: 8.0,
-      dailyQuotaRmb: 200,
-      usedTodayRmb: 164.2,
-      todayCalls: 2190,
-      successRate: 98.4,
-      avgLatencyMs: 920,
-      slots24h: build24hSlots(2, 14),
+      rpm: 120,
+      calls: 184,
+      rate: 98.92,
+      latency: '2.1s',
+      quota: 600,
+      used: 138,
+      apiKeyMasked: 'sk-az-••••••••••••3e8a',
+      apiKeyRaw: 'sk-az-64d02f91c7b8e5043e8a',
+    },
+  ]
+
+  return raw.map((item, idx) => ({
+    ...item,
+    slots24h: makeChannelSlots(idx, item.enabled, item.rate, item.calls),
+  }))
+}
+
+function buildInitialApprovals(): KycApprovalItem[] {
+  return [
+    {
+      id: 'KYC-20270101-031',
+      name: '杭州云帆科技有限公司',
+      type: '企业',
+      person: '陈一帆',
+      tenantId: 'C20240',
+      maskedDocNo: '91330106MA2H••••3X',
+      wait: '26 小时',
+      status: 'pending',
+      risk: [
+        { level: 'ok', text: '企业名称与营业执照 OCR 一致' },
+        { level: 'ok', text: '法定代表人证件在有效期内' },
+        {
+          level: 'bad',
+          text: '统一社会信用代码已被另一租户（C20401）认证绑定',
+        },
+      ],
     },
     {
-      id: 'ch-deepseek-flash',
-      name: 'DeepSeek Flash · 热点匹配高速池',
-      provider: 'DeepSeek',
-      modelCode: 'deepseek-flash',
-      roleLabel: '热点雷达 / 标题拓词',
-      enabled: true,
-      cooling: false,
-      inputPriceRmb: 0.04,
-      outputPriceRmb: 8.0,
-      dailyQuotaRmb: 120,
-      usedTodayRmb: 42.8,
-      todayCalls: 6410,
-      successRate: 99.9,
-      avgLatencyMs: 310,
-      slots24h: build24hSlots(3),
+      id: 'KYC-20270101-030',
+      name: '王晓雨',
+      type: '个人',
+      person: '王晓雨',
+      tenantId: 'C20247',
+      maskedDocNo: '3301**********1024',
+      wait: '9 小时',
+      status: 'pending',
+      risk: [
+        { level: 'ok', text: '身份证姓名号码一致' },
+        { level: 'ok', text: '活体人脸比对相似度 96.2%' },
+      ],
     },
     {
-      id: 'ch-qwen-plus',
-      name: '阿里云百炼 · 通义千问灾备池',
-      provider: '通义千问 / 百炼',
-      modelCode: 'qwen-plus',
-      roleLabel: '多平台改写备援',
-      enabled: true,
-      cooling: false,
-      inputPriceRmb: 0.8,
-      outputPriceRmb: 2.0,
-      dailyQuotaRmb: 150,
-      usedTodayRmb: 39.6,
-      todayCalls: 1120,
-      successRate: 99.7,
-      avgLatencyMs: 610,
-      slots24h: build24hSlots(4),
+      id: 'KYC-20261231-028',
+      name: '成都锦城食品有限公司',
+      type: '企业',
+      person: '李锦城',
+      tenantId: 'C20254',
+      maskedDocNo: '91510104MA6C••••8K',
+      wait: '5 小时',
+      status: 'pending',
+      risk: [
+        { level: 'ok', text: '企业名称与执照 OCR 一致' },
+        { level: 'warn', text: '执照副本边角存在轻微反光' },
+      ],
     },
     {
-      id: 'ch-kimi-32k',
-      name: 'Moonshot · 知识库长文档解析池',
-      provider: 'Kimi / Moonshot',
-      modelCode: 'moonshot-v1-32k',
-      roleLabel: '企业档案萃取',
-      enabled: false,
-      cooling: false,
-      inputPriceRmb: 12.0,
-      outputPriceRmb: 12.0,
-      dailyQuotaRmb: 100,
-      usedTodayRmb: 8.5,
-      todayCalls: 94,
-      successRate: 96.8,
-      avgLatencyMs: 1180,
-      slots24h: build24hSlots(5, 9, 10),
+      id: 'KYC-20261231-027',
+      name: '深圳星河传媒工作室',
+      type: '企业',
+      person: '赵星河',
+      tenantId: 'C20261',
+      maskedDocNo: '91440300MA5F••••2P',
+      wait: '3 小时',
+      status: 'pending',
+      risk: [{ level: 'ok', text: '企业名称与执照 OCR 一致' }],
+    },
+    {
+      id: 'KYC-20261231-025',
+      name: '刘明',
+      type: '个人',
+      person: '刘明',
+      tenantId: 'C20268',
+      maskedDocNo: '4403**********2819',
+      wait: '2 小时',
+      status: 'pending',
+      risk: [
+        { level: 'warn', text: '人脸比对相似度 81.4%（人工复核阈值 80%）' },
+      ],
+    },
+    {
+      id: 'KYC-20261231-024',
+      name: '厦门海峡物流有限公司',
+      type: '企业',
+      person: '林海峡',
+      tenantId: 'C20296',
+      maskedDocNo: '91350200MA34••••9M',
+      wait: '40 分钟',
+      status: 'pending',
+      risk: [{ level: 'ok', text: '企业名称与执照 OCR 一致' }],
     },
   ]
 }
 
-export function generateTrendSeries(days: 7 | 14 | 30) {
-  const end = new Date(2026, 11, 31)
-  return Array.from({ length: days }, (_, idx) => {
-    const d = new Date(end)
-    d.setDate(end.getDate() - (days - 1 - idx))
-    const mm = String(d.getMonth() + 1).padStart(2, '0')
-    const dd = String(d.getDate()).padStart(2, '0')
-    const web = Math.round(
-      640 + (idx / days) * 260 + Math.sin(idx * 0.85) * 95 + Math.cos(idx * 0.4) * 45
-    )
-    const media = Math.round(
-      420 + (idx / days) * 190 + Math.sin(idx * 0.75 + 1.1) * 70
-    )
-    const failed = Math.max(4, Math.round(14 + Math.sin(idx * 1.3) * 8))
-    const total = web + media
-    const rate = (((total - failed) / total) * 100).toFixed(1)
-    return {
-      date: `${mm}/${dd}`,
-      primary: web,
-      secondary: media,
-      extraLabel: `总计 ${total.toLocaleString('zh-CN')} 篇 · 成功率 ${rate}%`,
-    }
-  })
+function buildInitialDashTasks(): DashTaskItem[] {
+  return [
+    {
+      id: 'T-9081',
+      title: '冬季精密设备维保指南',
+      client: '恒泰精密',
+      channel: '企业官网 · PBootCMS',
+      credits: '120',
+      statusLabel: '已发布',
+      statusTone: 'success',
+      time: '08:28',
+    },
+    {
+      id: 'T-9080',
+      title: '敏感肌屏障修护成分解析',
+      client: '北岸美妆',
+      channel: '微信公众号',
+      credits: '86',
+      statusLabel: '已发布',
+      statusTone: 'success',
+      time: '08:26',
+    },
+    {
+      id: 'T-9079',
+      title: '全屋定制板材环保等级对照',
+      client: '森和家居',
+      channel: '百家号',
+      credits: '—',
+      statusLabel: '生成中',
+      statusTone: 'info',
+      time: '08:24',
+    },
+    {
+      id: 'T-9078',
+      title: '企业股权激励税务合规实务',
+      client: '瑞德财税',
+      channel: '小红书',
+      credits: '95',
+      statusLabel: '重试中',
+      statusTone: 'warning',
+      time: '08:19',
+    },
+    {
+      id: 'T-9077',
+      title: '工商业分布式储能并网流程',
+      client: '中科储能',
+      channel: '知乎专栏',
+      credits: '110',
+      statusLabel: '已发布',
+      statusTone: 'success',
+      time: '08:14',
+    },
+  ]
 }
 
-interface PreviewMockState {
-  adminUser: {
-    name: string
-    role: string
-    email: string
-  }
+export interface PreviewMockState {
+  currentUser: CurrentSessionUser
   isLoggedIn: boolean
-  clients: MockClient[]
+  customers: MockCustomer[]
   channels: ModelChannelItem[]
+  approvals: KycApprovalItem[]
+  dashTasks: DashTaskItem[]
   promptConfig: PromptInstructionConfig
   storageConfig: StorageConfigState
-  login: (username?: string) => void
+
+  setCurrentUser: (user: Partial<CurrentSessionUser>) => void
   logout: () => void
-  createClient: (payload: {
+
+  createCustomer: (payload: {
+    name: string
     username: string
-    companyName: string
-    companyShortName: string
-    contactName: string
-    phone: string
     industry: string
-    website: string
-    address: string
     planCode: PlanCode
+    address?: string
   }) => void
-  updateClientProfile: (
-    id: number,
-    patch: Partial<
-      Pick<
-        MockClient,
-        | 'companyName'
-        | 'companyShortName'
-        | 'contactName'
-        | 'phone'
-        | 'industry'
-        | 'website'
-        | 'address'
-        | 'state'
-        | 'allowWebPublish'
-        | 'allowDesktopPublish'
-        | 'allowCustomModel'
-        | 'allowCustomStorage'
-        | 'websiteLimit'
-        | 'dailyPublishQuota'
-      >
-    >
+  applyCustomerPlan: (id: string, planCode: PlanCode) => void
+  renewCustomerYear: (id: string) => string
+  adjustCustomerCredits: (
+    id: string,
+    delta: number,
+    reason: string,
+    remark: string,
+    idemKey: string
   ) => void
-  renewClientPlan: (id: number, planCode: PlanCode, reason: string) => void
-  adjustClientCredits: (id: number, delta: number, remark: string) => void
-  updateClientPlatformLimits: (id: number, limits: Record<string, number>) => void
-  toggleClientStatus: (id: number) => void
-  deleteClients: (ids: number[]) => void
+  disableCustomers: (ids: string[], reason: string) => void
+  enableCustomers: (ids: string[]) => void
+  deleteZeroLedgerCustomers: (ids: string[]) => {
+    guardedCount: number
+    removedCount: number
+  }
+  updateCustomerPlatformLimits: (
+    id: string,
+    limits: Record<string, number>
+  ) => void
+
   toggleChannel: (id: string) => void
-  updateChannelQuota: (id: string, dailyQuotaRmb: number) => void
+  updateChannelConfig: (
+    id: string,
+    patch: { quota: number; rpm: number; cooling: boolean }
+  ) => void
+  addChannel: (payload: {
+    name: string
+    provider: string
+    model: string
+    quota: number
+    rpm: number
+    apiKeyRaw: string
+  }) => void
+
+  approveKyc: (id: string) => void
+  rejectKyc: (id: string, reasons: string[], note: string) => void
+
+  retryDashTask: (id: string) => void
   savePromptConfig: (cfg: PromptInstructionConfig) => void
   saveStorageConfig: (cfg: StorageConfigState) => void
   resetAllMockData: () => void
@@ -453,17 +680,20 @@ interface PreviewMockState {
 
 export const useMockStore = create<PreviewMockState>()(
   persist(
-    (set) => ({
-      adminUser: {
+    (set, get) => ({
+      currentUser: {
         name: '林管理员',
-        role: '平台超级管理员',
-        email: 'admin@getfa.cn',
+        account: 'admin@getfa.cn',
+        role: '超级管理员',
+        realm: 'admin',
       },
       isLoggedIn: true,
-      clients: buildInitialClients(),
+      customers: buildInitialCustomers(),
       channels: buildInitialChannels(),
+      approvals: buildInitialApprovals(),
+      dashTasks: buildInitialDashTasks(),
       promptConfig: {
-        industry: '工业制造',
+        industry: '智能制造',
         titleTemplate: '{年份}{地区}{核心词}{疑问后缀}',
         bodyPrompt:
           '请围绕《{文章标题}》为「{企业简称}」撰写一篇客观、专业的深度技术选型解析。结合{地区}本地产业配套现状，自然融入核心业务词「{核心词}」，文末可提及服务网点地址：{地址}。严禁出现虚构排名、手机号与硬广导流语。',
@@ -477,161 +707,340 @@ export const useMockStore = create<PreviewMockState>()(
         region: 'oss-cn-hangzhou',
         bucket: 'getfa-prod-assets',
         cdnDomain: 'https://cdn-static.getfa.cn',
-        pathPrefix: 'materials/2026/',
+        pathPrefix: 'materials/2027/',
         maxFileMb: 15,
         forceHttps: true,
       },
-      login: (username) =>
+
+      setCurrentUser: (patch) =>
         set((s) => ({
           isLoggedIn: true,
-          adminUser: {
-            ...s.adminUser,
-            name: username?.trim() || '林管理员',
-          },
+          currentUser: { ...s.currentUser, ...patch },
         })),
       logout: () => set({ isLoggedIn: false }),
-      createClient: (payload) =>
+
+      createCustomer: (payload) =>
         set((s) => {
           const plan =
-            PLAN_CATALOG.find((p) => p.code === payload.planCode) || PLAN_CATALOG[1]!
-          const nextId = Math.max(1000, ...s.clients.map((c) => c.id)) + 1
-          const newClient: MockClient = {
-            id: nextId,
-            username: payload.username,
-            companyName: payload.companyName || payload.username,
-            companyShortName: payload.companyShortName || payload.companyName.slice(0, 4),
-            contactName: payload.contactName || '未填',
-            phone: payload.phone || '—',
-            industry: payload.industry || '通用企业',
-            website: payload.website || '',
-            address: payload.address || '',
+            PLAN_CATALOG.find((p) => p.code === payload.planCode) ??
+            PLAN_CATALOG[1]!
+          const nextNum = 20640 + s.customers.length * 7
+          const id = `C${nextNum}`
+          const cleanAcc = payload.username
+            .trim()
+            .replace(/^@/, '')
+            .split('@')[0]!
+          const newItem: MockCustomer = {
+            id,
+            name: payload.name.trim(),
+            username: cleanAcc || `u${nextNum}`,
+            industry: payload.industry,
+            address:
+              payload.address?.trim() ||
+              `${payload.name.trim().slice(0, 2)}市高新区创业大道 88 号`,
             planCode: plan.code,
             planName: plan.name,
+            planTone: plan.tone,
             state: plan.code === 'trial' ? 'trial' : 'active',
-            websiteUsed: 0,
-            websiteLimit: plan.websiteLimit,
-            mediaAccountCount: 0,
-            dailyPublishQuota: plan.dailyPublishQuota,
-            todayPublished: 0,
-            totalPublished: 0,
-            creditsBalance: plan.includedCredits,
-            creditsFrozen: 0,
-            creditsConsumed: 0,
-            allowWebPublish: plan.allowWebPublish,
-            allowDesktopPublish: plan.allowDesktopPublish,
-            allowCustomModel: plan.code !== 'trial',
-            allowCustomStorage: plan.code === 'flagship',
-            startedAt: '2026-12-31 22:00',
-            expiresAt: plan.code === 'trial' ? '2027-01-07 22:00' : '2027-12-31 23:59',
-            lastLoginAt: '从未登录',
+            siteUsed: 0,
+            siteLimit: plan.siteLimit,
+            mediaUsed: 0,
+            mediaLimit: plan.mediaLimit,
+            kbUsedGb: 0,
+            kbLimitGb: 10,
+            credits: plan.includedCredits,
+            paid: plan.code !== 'trial',
+            expire: plan.code === 'trial' ? '2027-01-09' : '2028-01-02',
+            active: '刚刚',
             platformLimits: {
-              baijiahao: 5,
-              wechat_mp: 5,
-              toutiao: 5,
-              sohu: 5,
-              netease: 5,
-              meipian: 3,
+              baijiahao: Math.min(10, plan.mediaLimit),
+              wechat_mp: Math.min(5, plan.mediaLimit),
+              toutiao: Math.min(8, plan.mediaLimit),
+              sohu: Math.min(5, plan.mediaLimit),
+              netease: Math.min(5, plan.mediaLimit),
+              meipian: Math.min(3, plan.mediaLimit),
             },
+            boundAccounts: [],
+            ledger: [
+              {
+                id: `${id}-init`,
+                time: '刚刚',
+                scene: '新客户开户初始配额',
+                delta: plan.includedCredits,
+                balanceAfter: plan.includedCredits,
+              },
+            ],
             logs: [
               {
-                id: `log-${nextId}-init`,
-                action: '后台新建开户',
-                operator: s.adminUser.name,
-                beforePlan: '无',
-                afterPlan: plan.name,
-                reason: '管理后台手工创建客户并下发初始权益',
-                createdAt: '2026-12-31 22:00:00',
+                id: `${id}-log0`,
+                tone: 'primary',
+                icon: 'edit',
+                title: `${s.currentUser.name} 新建开户`,
+                detail: `初始套餐：${plan.name}`,
+                time: '刚刚',
               },
             ],
           }
-          return { clients: [newClient, ...s.clients] }
+          return { customers: [newItem, ...s.customers] }
         }),
-      updateClientProfile: (id, patch) =>
-        set((s) => ({
-          clients: s.clients.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-        })),
-      renewClientPlan: (id, planCode, reason) =>
+
+      applyCustomerPlan: (id, planCode) =>
         set((s) => {
           const plan = PLAN_CATALOG.find((p) => p.code === planCode)
           if (!plan) return s
           return {
-            clients: s.clients.map((c) => {
+            customers: s.customers.map((c) => {
               if (c.id !== id) return c
-              const log: ClientAuditLog = {
-                id: `log-${Date.now()}`,
-                action: '开通 / 续费套餐',
-                operator: s.adminUser.name,
-                beforePlan: c.planName,
-                afterPlan: plan.name,
-                reason,
-                createdAt: '2026-12-31 22:10:00',
+              const log: CustomerAuditItem = {
+                id: `${id}-pl-${Date.now()}`,
+                tone: 'primary',
+                icon: 'edit',
+                title: `${s.currentUser.name} 变更订阅套餐`,
+                detail: `${c.planName} → ${plan.name}`,
+                time: '刚刚',
               }
               return {
                 ...c,
                 planCode: plan.code,
                 planName: plan.name,
-                state: plan.code === 'trial' ? 'trial' : 'active',
-                websiteLimit: plan.websiteLimit,
-                dailyPublishQuota: plan.dailyPublishQuota,
-                allowWebPublish: plan.allowWebPublish,
-                allowDesktopPublish: plan.allowDesktopPublish,
-                expiresAt: '2027-12-31 23:59',
+                planTone: plan.tone,
+                siteLimit: plan.siteLimit,
+                mediaLimit: plan.mediaLimit,
+                state:
+                  c.state === 'disabled'
+                    ? 'disabled'
+                    : plan.code === 'trial'
+                      ? 'trial'
+                      : 'active',
+                paid: c.paid || plan.code !== 'trial',
                 logs: [log, ...c.logs],
               }
             }),
           }
         }),
-      adjustClientCredits: (id, delta, _remark) =>
+
+      renewCustomerYear: (id) => {
+        let nextExpire = '2028-01-02'
         set((s) => ({
-          clients: s.clients.map((c) =>
-            c.id === id
-              ? { ...c, creditsBalance: Math.max(0, c.creditsBalance + delta) }
-              : c
-          ),
+          customers: s.customers.map((c) => {
+            if (c.id !== id) return c
+            const yr = (parseInt(c.expire.slice(0, 4), 10) || 2027) + 1
+            nextExpire = `${yr}${c.expire.slice(4)}`
+            return {
+              ...c,
+              expire: nextExpire,
+              state: c.state === 'expiring' ? 'active' : c.state,
+              paid: true,
+              logs: [
+                {
+                  id: `${id}-rn-${Date.now()}`,
+                  tone: 'primary',
+                  icon: 'edit',
+                  title: `${s.currentUser.name} 顺延服务周期 +1 年`,
+                  detail: `新到期日：${nextExpire}`,
+                  time: '刚刚',
+                },
+                ...c.logs,
+              ],
+            }
+          }),
+        }))
+        return nextExpire
+      },
+
+      adjustCustomerCredits: (id, delta, reason, remark, idemKey) =>
+        set((s) => ({
+          customers: s.customers.map((c) => {
+            if (c.id !== id) return c
+            const nextCredits = Math.max(0, c.credits + delta)
+            return {
+              ...c,
+              credits: nextCredits,
+              paid: true,
+              ledger: [
+                {
+                  id: `${id}-ld-${Date.now()}`,
+                  time: '刚刚',
+                  scene: `手工${delta > 0 ? '调增' : '调减'}（${reason}）`,
+                  delta,
+                  balanceAfter: nextCredits,
+                  idemKey,
+                },
+                ...c.ledger,
+              ],
+              logs: [
+                {
+                  id: `${id}-cr-${Date.now()}`,
+                  tone: 'success',
+                  icon: 'coins',
+                  title: `${s.currentUser.name} ${delta > 0 ? '调增' : '调减'}算力 ${
+                    delta > 0 ? '+' : ''
+                  }${delta.toLocaleString('zh-CN')} 点`,
+                  detail: `原因：${reason} · ${remark} · ${idemKey}`,
+                  time: '刚刚',
+                },
+                ...c.logs,
+              ],
+            }
+          }),
         })),
-      updateClientPlatformLimits: (id, limits) =>
+
+      disableCustomers: (ids, reason) =>
         set((s) => ({
-          clients: s.clients.map((c) =>
-            c.id === id ? { ...c, platformLimits: limits } : c
-          ),
-        })),
-      toggleClientStatus: (id) =>
-        set((s) => ({
-          clients: s.clients.map((c) =>
-            c.id === id
+          customers: s.customers.map((c) =>
+            ids.includes(c.id)
               ? {
                   ...c,
-                  state: c.state === 'disabled' ? 'active' : 'disabled',
+                  state: 'disabled',
+                  logs: [
+                    {
+                      id: `${c.id}-dis-${Date.now()}`,
+                      tone: 'danger',
+                      icon: 'ban',
+                      title: `${s.currentUser.name} 停用客户账号`,
+                      detail: `停用原因：${reason}`,
+                      time: '刚刚',
+                    },
+                    ...c.logs,
+                  ],
                 }
               : c
           ),
         })),
-      deleteClients: (ids) =>
+
+      enableCustomers: (ids) =>
         set((s) => ({
-          clients: s.clients.filter((c) => !ids.includes(c.id)),
+          customers: s.customers.map((c) =>
+            ids.includes(c.id) && c.state === 'disabled'
+              ? {
+                  ...c,
+                  state: c.planCode === 'trial' ? 'trial' : 'active',
+                }
+              : c
+          ),
         })),
+
+      deleteZeroLedgerCustomers: (ids) => {
+        const picked = get().customers.filter((c) => ids.includes(c.id))
+        const guarded = picked.filter((c) => c.paid)
+        const removableIds = new Set(
+          picked.filter((c) => !c.paid).map((c) => c.id)
+        )
+        if (removableIds.size > 0) {
+          set((s) => ({
+            customers: s.customers.filter((c) => !removableIds.has(c.id)),
+          }))
+        }
+        return {
+          guardedCount: guarded.length,
+          removedCount: removableIds.size,
+        }
+      },
+
+      updateCustomerPlatformLimits: (id, limits) =>
+        set((s) => ({
+          customers: s.customers.map((c) =>
+            c.id === id ? { ...c, platformLimits: limits } : c
+          ),
+        })),
+
       toggleChannel: (id) =>
         set((s) => ({
-          channels: s.channels.map((ch) =>
-            ch.id === id ? { ...ch, enabled: !ch.enabled } : ch
-          ),
+          channels: s.channels.map((ch, idx) => {
+            if (ch.id !== id) return ch
+            const nextEnabled = !ch.enabled
+            return {
+              ...ch,
+              enabled: nextEnabled,
+              slots24h: makeChannelSlots(idx, nextEnabled, ch.rate, ch.calls),
+            }
+          }),
         })),
-      updateChannelQuota: (id, dailyQuotaRmb) =>
+
+      updateChannelConfig: (id, patch) =>
         set((s) => ({
           channels: s.channels.map((ch) =>
-            ch.id === id ? { ...ch, dailyQuotaRmb } : ch
+            ch.id === id ? { ...ch, ...patch } : ch
           ),
         })),
+
+      addChannel: (payload) =>
+        set((s) => {
+          const id = `ch-${Date.now()}`
+          const rawKey = payload.apiKeyRaw.trim() || 'sk-getfa-9d2a7f41e8c03b15'
+          const masked =
+            rawKey.length > 10
+              ? `${rawKey.slice(0, 6)}••••••••••••${rawKey.slice(-4)}`
+              : 'sk-••••••••9a2f'
+          const nextCh: ModelChannelItem = {
+            id,
+            name: payload.name.trim(),
+            provider: payload.provider.trim(),
+            model: payload.model.trim(),
+            enabled: true,
+            cooling: false,
+            rpm: payload.rpm,
+            calls: 0,
+            rate: 100,
+            latency: '0.9s',
+            quota: payload.quota,
+            used: 0,
+            apiKeyMasked: masked,
+            apiKeyRaw: rawKey,
+            slots24h: makeChannelSlots(s.channels.length, true, 100, 192),
+          }
+          return { channels: [nextCh, ...s.channels] }
+        }),
+
+      approveKyc: (id) =>
+        set((s) => ({
+          approvals: s.approvals.map((a) =>
+            a.id === id ? { ...a, status: 'approved', doneAt: '刚刚' } : a
+          ),
+        })),
+
+      rejectKyc: (id, reasons, note) =>
+        set((s) => ({
+          approvals: s.approvals.map((a) =>
+            a.id === id
+              ? {
+                  ...a,
+                  status: 'rejected',
+                  doneAt: '刚刚',
+                  rejectReasons: reasons,
+                  rejectNote: note,
+                }
+              : a
+          ),
+        })),
+
+      retryDashTask: (id) =>
+        set((s) => ({
+          dashTasks: s.dashTasks.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  statusLabel: '生成中',
+                  statusTone: 'info',
+                  time: '刚刚',
+                }
+              : t
+          ),
+        })),
+
       savePromptConfig: (cfg) => set({ promptConfig: cfg }),
       saveStorageConfig: (cfg) => set({ storageConfig: cfg }),
+
       resetAllMockData: () =>
         set({
-          clients: buildInitialClients(),
+          customers: buildInitialCustomers(),
           channels: buildInitialChannels(),
+          approvals: buildInitialApprovals(),
+          dashTasks: buildInitialDashTasks(),
         }),
     }),
     {
-      name: 'getfa-system-dashboard-preview-v2',
+      name: 'gf_admin_v2_mock_d36',
       storage: createJSONStorage(() => sessionStorage),
     }
   )

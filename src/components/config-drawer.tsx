@@ -1,18 +1,16 @@
-import { type SVGProps } from 'react'
-import { RadioGroup as RadioGroupPrimitive } from 'radix-ui'
-import { CircleCheck, RotateCcw, SlidersHorizontal } from 'lucide-react'
-import { IconLayoutCompact } from '@/assets/custom/icon-layout-compact'
-import { IconLayoutDefault } from '@/assets/custom/icon-layout-default'
-import { IconLayoutFull } from '@/assets/custom/icon-layout-full'
-import { IconSidebarFloating } from '@/assets/custom/icon-sidebar-floating'
-import { IconSidebarInset } from '@/assets/custom/icon-sidebar-inset'
-import { IconSidebarSidebar } from '@/assets/custom/icon-sidebar-sidebar'
-import { IconThemeDark } from '@/assets/custom/icon-theme-dark'
-import { IconThemeLight } from '@/assets/custom/icon-theme-light'
-import { IconThemeSystem } from '@/assets/custom/icon-theme-system'
+import { Check, RotateCcw, Settings } from 'lucide-react'
+import { appMessage, appNotify } from '@/lib/feedback'
 import { cn } from '@/lib/utils'
-import { type Collapsible, useLayout } from '@/context/layout-provider'
-import { type AccentPreset, useTheme } from '@/context/theme-provider'
+import { useMockStore } from '@/mocks/mock-db'
+import {
+  type BoxSurface,
+  type ContainerWidth,
+  type MenuTone,
+  PRIMARY_PRESETS,
+  type TableDensity,
+  type ThemeMode,
+  useUiPrefsStore,
+} from '@/stores/ui-prefs-store'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -23,298 +21,361 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet'
-import { useSidebar } from './ui/sidebar'
+import { Switch } from '@/components/ui/switch'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 
-export function ConfigDrawer({ onResetMock }: { onResetMock?: () => void }) {
-  const { setOpen } = useSidebar()
-  const { resetTheme } = useTheme()
-  const { resetLayout } = useLayout()
+export function ConfigDrawer({ showTrigger = true }: { showTrigger?: boolean }) {
+  const open = useUiPrefsStore((s) => s.configDrawerOpen)
+  const setOpen = useUiPrefsStore((s) => s.setConfigDrawerOpen)
 
-  const handleReset = () => {
-    setOpen(true)
-    resetTheme()
-    resetLayout()
-  }
+  const theme = useUiPrefsStore((s) => s.theme)
+  const setTheme = useUiPrefsStore((s) => s.setTheme)
+  const menu = useUiPrefsStore((s) => s.menu)
+  const setMenu = useUiPrefsStore((s) => s.setMenu)
+  const primary = useUiPrefsStore((s) => s.primary)
+  const setPrimary = useUiPrefsStore((s) => s.setPrimary)
+  const density = useUiPrefsStore((s) => s.density)
+  const setDensity = useUiPrefsStore((s) => s.setDensity)
+  const container = useUiPrefsStore((s) => s.container)
+  const setContainer = useUiPrefsStore((s) => s.setContainer)
+  const box = useUiPrefsStore((s) => s.box)
+  const setBox = useUiPrefsStore((s) => s.setBox)
+  const transition = useUiPrefsStore((s) => s.transition)
+  const setTransition = useUiPrefsStore((s) => s.setTransition)
+  const resetPrefs = useUiPrefsStore((s) => s.resetPrefs)
+  const resetAllMockData = useMockStore((s) => s.resetAllMockData)
 
   return (
-    <Sheet>
-      <SheetTrigger asChild>
-        <Button
-          size='icon'
-          variant='ghost'
-          aria-label='打开界面与布局配置'
-          title='界面外观与布局切换'
-          className='size-8 rounded-md'
-        >
-          <SlidersHorizontal className='size-4' aria-hidden='true' />
-        </Button>
-      </SheetTrigger>
-      <SheetContent className='flex flex-col'>
-        <SheetHeader className='pb-0 text-start'>
-          <SheetTitle>界面外观与布局调校</SheetTitle>
+    <Sheet open={open} onOpenChange={setOpen}>
+      {showTrigger && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <SheetTrigger asChild>
+              <button
+                type='button'
+                aria-label='外观与规范调校'
+                className='group/gear inline-grid size-[34px] place-items-center rounded-[8px] text-[var(--foreground-tertiary)] transition-[color,background-color,transform] duration-150 hover:bg-[var(--surface-hover)] hover:text-foreground active:scale-[0.94]'
+              >
+                <Settings className='size-[17px] stroke-[1.7] transition-transform duration-200 group-hover/gear:rotate-[32deg]' />
+              </button>
+            </SheetTrigger>
+          </TooltipTrigger>
+          <TooltipContent>外观设置</TooltipContent>
+        </Tooltip>
+      )}
+
+      <SheetContent size='md' className='flex flex-col'>
+        <SheetHeader>
+          <SheetTitle>外观与密度调校</SheetTitle>
           <SheetDescription>
-            实时对比主题色调、侧边栏架构与导航密度，辅助云端预览定稿。
+            实时调校主题、深色侧栏、7 品牌主色、三档表格密度与容器宽度。
           </SheetDescription>
         </SheetHeader>
-        <div className='space-y-6 overflow-y-auto px-4 py-2'>
-          <ThemeConfig />
-          <AccentConfig />
-          <SidebarConfig />
-          <LayoutConfig />
+
+        <div className='flex-1 space-y-6 overflow-y-auto p-5'>
+          {/* 1. 主题模式 */}
+          <section>
+            <div className='mb-2.5 text-xs font-medium tracking-[0.04em] text-[var(--foreground-tertiary)] uppercase'>
+              主题模式
+            </div>
+            <div className='grid grid-cols-3 gap-2.5'>
+              {(
+                [
+                  {
+                    value: 'light',
+                    label: '浅色',
+                    sideBg: '#f5f7fa',
+                    mainBg: '#ffffff',
+                  },
+                  {
+                    value: 'dark',
+                    label: '暗色',
+                    sideBg: '#13151f',
+                    mainBg: '#14161d',
+                  },
+                  {
+                    value: 'auto',
+                    label: '跟随系统',
+                    sideBg: '#f5f7fa',
+                    mainBg: '#14161d',
+                  },
+                ] as Array<{
+                  value: ThemeMode
+                  label: string
+                  sideBg: string
+                  mainBg: string
+                }>
+              ).map((opt) => {
+                const active = theme === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type='button'
+                    aria-pressed={active}
+                    onClick={() => setTheme(opt.value)}
+                    className={cn(
+                      'flex flex-col items-center gap-1.5 text-xs transition-colors',
+                      active
+                        ? 'font-medium text-primary'
+                        : 'text-[var(--foreground-secondary)]'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'grid h-[50px] w-full grid-cols-[28%_1fr] overflow-hidden rounded-[8px] border-[1.5px]',
+                        active
+                          ? 'border-primary shadow-[0_0_0_2px_var(--ring)]'
+                          : 'border-[var(--surface-border)]'
+                      )}
+                    >
+                      <i style={{ background: opt.sideBg }} className='block' />
+                      <i style={{ background: opt.mainBg }} className='block' />
+                    </span>
+                    <span>{opt.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* 2. 侧栏风格 */}
+          <section>
+            <div className='mb-2.5 text-xs font-medium tracking-[0.04em] text-[var(--foreground-tertiary)] uppercase'>
+              侧栏风格
+            </div>
+            <div className='grid grid-cols-2 gap-2.5'>
+              {(
+                [
+                  {
+                    value: 'light',
+                    label: '跟随主题',
+                    sideBg: '#ffffff',
+                    mainBg: '#fafbfc',
+                  },
+                  {
+                    value: 'dark',
+                    label: '深色侧栏',
+                    sideBg: '#12151f',
+                    mainBg: '#f2f4f8',
+                  },
+                ] as Array<{
+                  value: MenuTone
+                  label: string
+                  sideBg: string
+                  mainBg: string
+                }>
+              ).map((opt) => {
+                const active = menu === opt.value
+                return (
+                  <button
+                    key={opt.value}
+                    type='button'
+                    aria-pressed={active}
+                    onClick={() => setMenu(opt.value)}
+                    className={cn(
+                      'flex flex-col items-center gap-1.5 text-xs transition-colors',
+                      active
+                        ? 'font-medium text-primary'
+                        : 'text-[var(--foreground-secondary)]'
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'grid h-[50px] w-full grid-cols-[28%_1fr] overflow-hidden rounded-[8px] border-[1.5px]',
+                        active
+                          ? 'border-primary shadow-[0_0_0_2px_var(--ring)]'
+                          : 'border-[var(--surface-border)]'
+                      )}
+                    >
+                      <i style={{ background: opt.sideBg }} className='block' />
+                      <i style={{ background: opt.mainBg }} className='block' />
+                    </span>
+                    <span>{opt.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* 3. 品牌主色 */}
+          <section>
+            <div className='mb-2.5 flex items-center justify-between text-xs font-medium tracking-[0.04em] text-[var(--foreground-tertiary)] uppercase'>
+              <span>品牌主色（默认 #377DFF）</span>
+              <span className='font-mono text-[11px] font-normal'>
+                {primary.toUpperCase()}
+              </span>
+            </div>
+            <div className='flex flex-wrap gap-2.5'>
+              {PRIMARY_PRESETS.map((color) => {
+                const active = primary.toUpperCase() === color
+                return (
+                  <button
+                    key={color}
+                    type='button'
+                    aria-pressed={active}
+                    aria-label={`主色 ${color}`}
+                    onClick={() => setPrimary(color)}
+                    style={{ backgroundColor: color }}
+                    className={cn(
+                      'grid size-7 place-items-center rounded-full text-white transition-transform active:scale-95',
+                      active &&
+                        'shadow-[0_0_0_2px_var(--surface),0_0_0_4px_var(--primary)]'
+                    )}
+                  >
+                    {active && <Check className='size-3.5 stroke-[2.2]' />}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* 4. 表格密度 */}
+          <section>
+            <div className='mb-2.5 text-xs font-medium tracking-[0.04em] text-[var(--foreground-tertiary)] uppercase'>
+              表格密度（内边距驱动）
+            </div>
+            <div className='flex h-8 w-full items-center rounded-[8px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-0.5'>
+              {(
+                [
+                  ['compact', '紧凑'],
+                  ['default', '默认'],
+                  ['comfortable', '宽松'],
+                ] as Array<[TableDensity, string]>
+              ).map(([val, label]) => {
+                const active = density === val
+                return (
+                  <button
+                    key={val}
+                    type='button'
+                    aria-pressed={active}
+                    onClick={() => setDensity(val)}
+                    className={cn(
+                      'h-full flex-1 rounded-[6px] text-[13px] transition-colors',
+                      active
+                        ? 'bg-[var(--surface)] font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.07)]'
+                        : 'text-[var(--foreground-tertiary)] hover:text-foreground'
+                    )}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* 5. 容器宽度 */}
+          <section>
+            <div className='mb-2.5 text-xs font-medium tracking-[0.04em] text-[var(--foreground-tertiary)] uppercase'>
+              容器宽度（对齐 Art Design Pro）
+            </div>
+            <div className='flex h-8 w-full items-center rounded-[8px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-0.5'>
+              {(
+                [
+                  ['full', '铺满 100%（默认）'],
+                  ['boxed', '定宽 1200px'],
+                ] as Array<[ContainerWidth, string]>
+              ).map(([val, label]) => {
+                const active = container === val
+                return (
+                  <button
+                    key={val}
+                    type='button'
+                    aria-pressed={active}
+                    onClick={() => setContainer(val)}
+                    className={cn(
+                      'h-full flex-1 rounded-[6px] text-[13px] transition-colors',
+                      active
+                        ? 'bg-[var(--surface)] font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.07)]'
+                        : 'text-[var(--foreground-tertiary)] hover:text-foreground'
+                    )}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* 6. 卡片表面 */}
+          <section>
+            <div className='mb-2.5 text-xs font-medium tracking-[0.04em] text-[var(--foreground-tertiary)] uppercase'>
+              卡片表面
+            </div>
+            <div className='flex h-8 w-full items-center rounded-[8px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-0.5'>
+              {(
+                [
+                  ['border', '1px 线框（默认）'],
+                  ['shadow', '线框 + 微阴影'],
+                ] as Array<[BoxSurface, string]>
+              ).map(([val, label]) => {
+                const active = box === val
+                return (
+                  <button
+                    key={val}
+                    type='button'
+                    aria-pressed={active}
+                    onClick={() => setBox(val)}
+                    className={cn(
+                      'h-full flex-1 rounded-[6px] text-[13px] transition-colors',
+                      active
+                        ? 'bg-[var(--surface)] font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.07)]'
+                        : 'text-[var(--foreground-tertiary)] hover:text-foreground'
+                    )}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* 7. 动效 */}
+          <section>
+            <div className='mb-2 text-xs font-medium tracking-[0.04em] text-[var(--foreground-tertiary)] uppercase'>
+              动效
+            </div>
+            <div className='flex min-h-9 items-center justify-between gap-3 text-[13px] text-[var(--foreground-secondary)]'>
+              <span>页面切换过渡动效</span>
+              <Switch
+                checked={transition}
+                onCheckedChange={setTransition}
+                aria-label='页面切换过渡动效'
+              />
+            </div>
+          </section>
         </div>
-        <SheetFooter className='flex-col gap-2 sm:flex-col'>
-          {onResetMock && (
-            <Button
-              variant='outline'
-              className='w-full'
-              onClick={onResetMock}
-            >
-              重置仿真演示数据
-            </Button>
-          )}
+
+        <SheetFooter className='flex-row gap-2'>
           <Button
-            variant='secondary'
-            className='w-full'
-            onClick={handleReset}
+            type='button'
+            variant='outline'
+            size='sm'
+            className='flex-1'
+            onClick={() => {
+              resetPrefs()
+              appNotify.success('已恢复默认外观与密度规范')
+            }}
           >
-            恢复默认外观配置
+            <RotateCcw className='size-3.5' />
+            恢复默认外观
+          </Button>
+          <Button
+            type='button'
+            variant='secondary'
+            size='sm'
+            onClick={() => {
+              resetAllMockData()
+              appMessage.success('仿真演示数据已恢复初始状态')
+            }}
+          >
+            重置演示数据
           </Button>
         </SheetFooter>
       </SheetContent>
     </Sheet>
-  )
-}
-
-function SectionTitle({
-  title,
-  showReset = false,
-  onReset,
-  className,
-}: {
-  title: string
-  showReset?: boolean
-  onReset?: () => void
-  className?: string
-}) {
-  return (
-    <div
-      className={cn(
-        'mb-2.5 flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground',
-        className
-      )}
-    >
-      {title}
-      {showReset && onReset && (
-        <Button
-          type='button'
-          size='icon'
-          variant='secondary'
-          className='size-4 rounded-full'
-          onClick={onReset}
-          aria-label={`重置${title}`}
-        >
-          <RotateCcw className='size-2.5' />
-        </Button>
-      )}
-    </div>
-  )
-}
-
-function RadioGroupItem({
-  item,
-  isTheme = false,
-}: {
-  item: {
-    value: string
-    label: string
-    icon: (props: SVGProps<SVGSVGElement>) => React.ReactElement
-  }
-  isTheme?: boolean
-}) {
-  return (
-    <RadioGroupPrimitive.Item
-      value={item.value}
-      className={cn('group outline-none transition duration-150')}
-      aria-label={item.label}
-    >
-      <div
-        className={cn(
-          'relative rounded-[6px] ring-[1px] ring-border',
-          'group-data-[state=checked]:ring-2 group-data-[state=checked]:ring-primary',
-          'group-focus-visible:ring-2'
-        )}
-      >
-        <CircleCheck
-          className={cn(
-            'size-5 fill-primary stroke-primary-foreground',
-            'group-data-[state=unchecked]:hidden',
-            'absolute top-0 right-0 translate-x-1/3 -translate-y-1/3'
-          )}
-          aria-hidden='true'
-        />
-        <item.icon
-          className={cn(
-            !isTheme &&
-              'fill-primary stroke-primary group-data-[state=unchecked]:fill-muted-foreground group-data-[state=unchecked]:stroke-muted-foreground'
-          )}
-          aria-hidden='true'
-        />
-      </div>
-      <div className='mt-1.5 text-center text-xs text-foreground'>
-        {item.label}
-      </div>
-    </RadioGroupPrimitive.Item>
-  )
-}
-
-function ThemeConfig() {
-  const { defaultTheme, theme, setTheme } = useTheme()
-  return (
-    <div>
-      <SectionTitle
-        title='明暗模式'
-        showReset={theme !== defaultTheme}
-        onReset={() => setTheme(defaultTheme)}
-      />
-      <RadioGroupPrimitive.Root
-        value={theme}
-        onValueChange={setTheme}
-        className='grid w-full grid-cols-3 gap-3.5'
-      >
-        {[
-          { value: 'light', label: '浅色', icon: IconThemeLight },
-          { value: 'dark', label: '深色', icon: IconThemeDark },
-          { value: 'system', label: '跟随系统', icon: IconThemeSystem },
-        ].map((item) => (
-          <RadioGroupItem key={item.value} item={item} isTheme />
-        ))}
-      </RadioGroupPrimitive.Root>
-    </div>
-  )
-}
-
-function AccentConfig() {
-  const { accent, setAccent } = useTheme()
-  const options: Array<{
-    value: AccentPreset
-    label: string
-    desc: string
-    swatch: string
-  }> = [
-    {
-      value: 'zinc',
-      label: '墨黑极简',
-      desc: '单色基底 · 信号色遥测（默认）',
-      swatch: 'bg-zinc-900 dark:bg-zinc-100',
-    },
-    {
-      value: 'cobalt',
-      label: '商务钴蓝',
-      desc: '克制深蓝主操作点缀',
-      swatch: 'bg-[#1769e8]',
-    },
-  ]
-
-  return (
-    <div>
-      <SectionTitle
-        title='主色基调对比'
-        showReset={accent !== 'zinc'}
-        onReset={() => setAccent('zinc')}
-      />
-      <div className='grid grid-cols-2 gap-2.5'>
-        {options.map((opt) => {
-          const active = accent === opt.value
-          return (
-            <button
-              key={opt.value}
-              type='button'
-              onClick={() => setAccent(opt.value)}
-              className={cn(
-                'flex flex-col items-start gap-1 rounded-lg border p-2.5 text-left transition-colors',
-                active
-                  ? 'border-primary bg-accent/60'
-                  : 'border-border bg-card hover:bg-accent/30'
-              )}
-            >
-              <div className='flex items-center gap-2'>
-                <span className={cn('size-3 rounded-full', opt.swatch)} />
-                <span className='text-xs font-semibold text-foreground'>
-                  {opt.label}
-                </span>
-              </div>
-              <span className='text-[11px] leading-snug text-muted-foreground'>
-                {opt.desc}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-function SidebarConfig() {
-  const { defaultVariant, variant, setVariant } = useLayout()
-  return (
-    <div className='max-md:hidden'>
-      <SectionTitle
-        title='侧边栏容器形态'
-        showReset={defaultVariant !== variant}
-        onReset={() => setVariant(defaultVariant)}
-      />
-      <RadioGroupPrimitive.Root
-        value={variant}
-        onValueChange={setVariant}
-        className='grid w-full grid-cols-3 gap-3.5'
-      >
-        {[
-          { value: 'inset', label: '内嵌画布', icon: IconSidebarInset },
-          { value: 'floating', label: '悬浮侧栏', icon: IconSidebarFloating },
-          { value: 'sidebar', label: '标准边框', icon: IconSidebarSidebar },
-        ].map((item) => (
-          <RadioGroupItem key={item.value} item={item} />
-        ))}
-      </RadioGroupPrimitive.Root>
-    </div>
-  )
-}
-
-function LayoutConfig() {
-  const { open, setOpen } = useSidebar()
-  const { defaultCollapsible, collapsible, setCollapsible } = useLayout()
-  const radioState = open ? 'default' : collapsible
-
-  return (
-    <div className='max-md:hidden'>
-      <SectionTitle
-        title='侧边栏折叠模式'
-        showReset={radioState !== 'default'}
-        onReset={() => {
-          setOpen(true)
-          setCollapsible(defaultCollapsible)
-        }}
-      />
-      <RadioGroupPrimitive.Root
-        value={radioState}
-        onValueChange={(v) => {
-          if (v === 'default') {
-            setOpen(true)
-            return
-          }
-          setOpen(false)
-          setCollapsible(v as Collapsible)
-        }}
-        className='grid w-full grid-cols-3 gap-3.5'
-      >
-        {[
-          { value: 'default', label: '标准展开', icon: IconLayoutDefault },
-          { value: 'icon', label: '图标窄栏', icon: IconLayoutCompact },
-          { value: 'offcanvas', label: '沉浸全宽', icon: IconLayoutFull },
-        ].map((item) => (
-          <RadioGroupItem key={item.value} item={item} />
-        ))}
-      </RadioGroupPrimitive.Root>
-    </div>
   )
 }

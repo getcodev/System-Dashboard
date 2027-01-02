@@ -1,541 +1,763 @@
 import { useMemo, useState } from 'react'
-import { Link } from '@tanstack/react-router'
-import { ArrowUpRight, Download, RefreshCw } from 'lucide-react'
-import { toast } from 'sonner'
+import { Link, useNavigate } from '@tanstack/react-router'
+import {
+  ChevronRight,
+  Download,
+  FileCheck2,
+  Percent,
+  Send,
+  Users,
+  Zap,
+} from 'lucide-react'
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts'
+import { useCountTo } from '@/hooks/use-count-to'
+import { appMessage, appNotify } from '@/lib/feedback'
+import { cn } from '@/lib/utils'
+import {
+  type DashTaskItem,
+  makeChannelSlots,
+  type PlanCode,
+  useMockStore,
+} from '@/mocks/mock-db'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
-import {
-  BarList,
-  Sparkline,
-  SvgTelemetryChart,
-  Tracker,
-} from '@/components/telemetry'
+import { Tracker } from '@/components/telemetry'
+import { Alert, AlertTitle } from '@/components/ui/alert'
+import { Badge, StatusBadge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { PLAN_CATALOG, generateTrendSeries, useMockStore } from '@/mocks/mock-db'
+  type ChartConfig,
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+} from '@/components/ui/chart'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 
-const RECENT_TASKS = [
+const chartConfig = {
+  pub: {
+    label: '发布成功',
+    color: 'var(--chart-1)',
+  },
+  failScaled: {
+    label: '异常重试(×10)',
+    color: 'var(--chart-5)',
+  },
+} satisfies ChartConfig
+
+function buildTrendData(days: number) {
+  return Array.from({ length: days }, (_, i) => {
+    const d = new Date(2027, 0, 2 - (days - 1 - i))
+    const label = `${d.getMonth() + 1}/${String(d.getDate()).padStart(2, '0')}`
+    const pub = Math.round(
+      6400 + i * (2200 / days) + Math.sin(i * 0.8) * 520
+    )
+    const fail = Math.round(
+      140 + Math.cos(i * 1.1) * 55 + (i % 5 === 0 ? 60 : 0)
+    )
+    return {
+      date: label,
+      pub,
+      failScaled: fail * 10,
+    }
+  })
+}
+
+function StatKpiCard({
+  label,
+  value,
+  decimals = 0,
+  unit,
+  delta,
+  up,
+  sub,
+  icon: Icon,
+}: {
+  label: string
+  value: number
+  decimals?: number
+  unit: string
+  delta: string
+  up: boolean
+  sub: string
+  icon: React.ComponentType<{ className?: string }>
+}) {
+  const animated = useCountTo(value, { decimals })
+
+  return (
+    <Card className='group/stat justify-between px-5 py-4 transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-card-hover)]'>
+      <div className='flex items-center justify-between gap-2'>
+        <span className='text-[13px] leading-5 text-[var(--foreground-tertiary)]'>
+          {label}
+        </span>
+        <span className='grid size-7 shrink-0 place-items-center rounded-[6px] bg-[var(--surface-muted)] text-[var(--foreground-tertiary)] transition-colors duration-150 group-hover/stat:bg-[var(--primary-soft)] group-hover/stat:text-primary'>
+          <Icon className='size-[15px] stroke-[1.7]' />
+        </span>
+      </div>
+
+      <div className='mt-2 flex items-baseline gap-1.5 whitespace-nowrap'>
+        <span className='text-stat text-foreground'>{animated}</span>
+        <small className='text-[13px] font-normal text-[var(--foreground-muted)]'>
+          {unit}
+        </small>
+      </div>
+
+      <div className='mt-3 flex items-center gap-2 text-xs whitespace-nowrap text-[var(--foreground-muted)]'>
+        <span
+          className={cn(
+            'inline-flex h-5 items-center rounded-full px-1.5 font-mono text-[11px] font-medium tabular-nums',
+            up
+              ? 'bg-[var(--success-bg)] text-[var(--success-fg)]'
+              : 'bg-[var(--danger-bg)] text-[var(--danger-fg)]'
+          )}
+        >
+          {delta}
+        </span>
+        <span>较上周</span>
+        <span className='ms-auto'>{sub}</span>
+      </div>
+    </Card>
+  )
+}
+
+const PLAN_DIST: Array<{
+  code: PlanCode
+  name: string
+  count: number
+  label: string
+  barColor: string
+}> = [
   {
-    id: 'T-9081',
-    title: '冬季精密设备维保指南',
-    client: '恒泰精密',
-    channel: '企业官网 · PBootCMS',
-    time: '08:28:14',
-    credits: '120 点',
-    status: 'ok' as const,
-    statusText: '已发布',
+    code: 'pro',
+    name: '专业版',
+    count: 543,
+    label: '543 户 · 36%',
+    barColor: 'var(--primary)',
   },
   {
-    id: 'T-9080',
-    title: '敏感肌屏障修护成分解析',
-    client: '北岸美妆',
-    channel: '微信公众号',
-    time: '08:26:52',
-    credits: '86 点',
-    status: 'ok' as const,
-    statusText: '已发布',
+    code: 'basic',
+    name: '基础版',
+    count: 431,
+    label: '431 户 · 29%',
+    barColor: 'var(--primary-light-2)',
   },
   {
-    id: 'T-9079',
-    title: '全屋定制板材环保等级对照',
-    client: '森和家居',
-    channel: '百家号',
-    time: '08:24:09',
-    credits: '—',
-    status: 'run' as const,
-    statusText: '生成中',
+    code: 'flagship',
+    name: '旗舰版',
+    count: 334,
+    label: '334 户 · 22%',
+    barColor: 'var(--primary-light-4)',
   },
   {
-    id: 'T-9078',
-    title: '企业股权激励税务合规实务',
-    client: '瑞德财税',
-    channel: '今日头条',
-    time: '08:19:33',
-    credits: '95 点',
-    status: 'warn' as const,
-    statusText: '待审核',
-  },
-  {
-    id: 'T-9077',
-    title: '工商业分布式储能并网流程',
-    client: '中科储能',
-    channel: '搜狐号',
-    time: '08:14:05',
-    credits: '110 点',
-    status: 'ok' as const,
-    statusText: '已发布',
+    code: 'trial',
+    name: '试用版',
+    count: 186,
+    label: '186 户 · 13%',
+    barColor: 'var(--primary-light-6)',
   },
 ]
 
 export function Dashboard() {
+  const navigate = useNavigate()
+  const dashTasks = useMockStore((s) => s.dashTasks)
+  const retryDashTask = useMockStore((s) => s.retryDashTask)
+  const pendingApprovals = useMockStore(
+    (s) => s.approvals.filter((a) => a.status === 'pending').length
+  )
+
   const [range, setRange] = useState<7 | 14 | 30>(14)
-  const clients = useMockStore((s) => s.clients)
-  const channels = useMockStore((s) => s.channels)
+  const [seriesOn, setSeriesOn] = useState({ pub: true, fail: true })
+  const [taskFilter, setTaskFilter] = useState<'all' | 'warning' | 'info'>(
+    'all'
+  )
+  const [activeTask, setActiveTask] = useState<DashTaskItem | null>(null)
 
-  const trendData = useMemo(() => generateTrendSeries(range), [range])
+  const chartData = useMemo(() => buildTrendData(range), [range])
 
-  const planDistribution = useMemo(() => {
-    const baseCounts: Record<string, number> = {
-      pro: 543,
-      standard: 431,
-      flagship: 334,
-      trial: 186,
+  const filteredTasks = useMemo(
+    () =>
+      dashTasks.filter(
+        (t) => taskFilter === 'all' || t.statusTone === taskFilter
+      ),
+    [dashTasks, taskFilter]
+  )
+
+  const toggleSeries = (key: 'pub' | 'fail') => {
+    if (seriesOn[key] && Object.values(seriesOn).filter(Boolean).length === 1) {
+      appMessage.info('至少保留一条趋势序列')
+      return
     }
-    return PLAN_CATALOG.map((p) => ({
-      key: p.code,
-      name: p.name,
-      sub: p.productName,
-      value: (baseCounts[p.code] ?? 100) + clients.filter((c) => c.planCode === p.code).length,
-      formattedValue: `${((baseCounts[p.code] ?? 100) + clients.filter((c) => c.planCode === p.code).length).toLocaleString('zh-CN')} 户`,
-    })).sort((a, b) => b.value - a.value)
-  }, [clients])
+    setSeriesOn((prev) => ({ ...prev, [key]: !prev[key] }))
+  }
 
-  const primaryChannel = channels[0]
-  const enabledChannels = channels.filter((c) => c.enabled).length
-  const coolingChannels = channels.filter((c) => c.cooling).length
+  const channelMonitors = useMemo(
+    () => [
+      {
+        name: 'DeepSeek-V3 主力池',
+        badge: '预算预警',
+        tone: 'danger' as const,
+        quotaText: '82%',
+        slots: makeChannelSlots(0, true, 99.6, 8420),
+      },
+      {
+        name: '通义千问 Qwen-Max',
+        badge: '偶发抖动',
+        tone: 'warning' as const,
+        quotaText: '64%',
+        slots: makeChannelSlots(1, true, 99.4, 4190),
+      },
+      {
+        name: '豆包 Doubao-Pro',
+        badge: '健康',
+        tone: 'success' as const,
+        quotaText: '41%',
+        slots: makeChannelSlots(2, true, 99.9, 1840),
+      },
+    ],
+    []
+  )
 
-  const kpis = [
-    {
-      label: '终端客户规模',
-      value: (2822 + clients.length).toLocaleString('zh-CN'),
-      unit: '户',
-      delta: '↑ 8.4%',
-      deltaUp: true,
-      sub: '今日新增 24 户',
-      spark: [2410, 2460, 2515, 2590, 2640, 2710, 2785, 2846],
-    },
-    {
-      label: '有效付费会员',
-      value: '1,392',
-      unit: '户',
-      delta: '↑ 5.2%',
-      deltaUp: true,
-      sub: '试用中 186 户',
-      spark: [1180, 1210, 1235, 1260, 1295, 1320, 1360, 1392],
-    },
-    {
-      label: '今日发布成功',
-      value: '1,284',
-      unit: '篇',
-      delta: '98.6%',
-      deltaUp: true,
-      sub: '成功率 · 运行中 38',
-      spark: [920, 1040, 980, 1120, 1165, 1090, 1215, 1284],
-    },
-    {
-      label: '平台模型成本',
-      value: '¥286.42',
-      unit: '',
-      delta: '↓ 3.1%',
-      deltaUp: true,
-      sub: '今日 14,634 次调用',
-      spark: [320, 312, 334, 298, 305, 295, 291, 286],
-    },
-    {
-      label: '今日算力消耗',
-      value: '48,620',
-      unit: '点',
-      delta: '2.84M',
-      deltaUp: true,
-      sub: '总可用 · 冻结 7.4K',
-      spark: [36200, 39400, 41000, 43800, 42100, 45900, 47200, 48620],
-    },
-  ]
+  const warnCount = dashTasks.filter((t) => t.statusTone === 'warning').length
+  const runningCount = dashTasks.filter((t) => t.statusTone === 'info').length
 
   return (
     <>
       <TopBar section='核心工作台' title='经营总览' />
 
-      <Main className='flex flex-1 flex-col gap-4'>
-        {/* Page Heading */}
-        <div className='flex flex-wrap items-end justify-between gap-3'>
-          <div>
-            <div className='flex items-center gap-2'>
-              <h1 className='text-xl font-semibold tracking-tight text-foreground'>
-                经营总览
-              </h1>
-              <span className='inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2 py-0.5 text-[11px] text-muted-foreground'>
-                <span className='size-1.5 rounded-full bg-emerald-500' />
-                遥测在线 · 60s
-              </span>
-            </div>
-            <p className='mt-0.5 text-xs text-muted-foreground'>
-              查看客户规模、跨渠道内容发布吞吐及平台模型算力实时水位。
-            </p>
-          </div>
+      <Main>
+        {/* 首排：TopBar 下方 16px 直入 4 张纯白 KPI 指标卡，零裸标题 */}
+        <section className='grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4'>
+          <StatKpiCard
+            label='活跃企业客户'
+            value={1284}
+            unit='户'
+            delta='+8.4%'
+            up={true}
+            sub='今日新开户 24'
+            icon={Users}
+          />
+          <StatKpiCard
+            label='今日发布成功'
+            value={8932}
+            unit='篇'
+            delta='+12.6%'
+            up={true}
+            sub='队列运行中 38'
+            icon={Send}
+          />
+          <StatKpiCard
+            label='全渠道成功率'
+            value={98.4}
+            decimals={1}
+            unit='%'
+            delta='-0.3%'
+            up={false}
+            sub='授权过期 37'
+            icon={Percent}
+          />
+          <StatKpiCard
+            label='今日算力消耗'
+            value={312.4}
+            decimals={1}
+            unit='万点'
+            delta='+6.2%'
+            up={true}
+            sub='通道成本 ¥286.4'
+            icon={Zap}
+          />
+        </section>
 
-          <div className='flex items-center gap-2'>
-            <div
-              role='group'
-              aria-label='时间窗口'
-              className='inline-flex h-8 items-center rounded-md border border-border bg-muted/50 p-0.5 text-xs'
-            >
-              {([7, 14, 30] as const).map((d) => (
-                <button
-                  key={d}
+        {/* 第二排：24 栅格（15 : 9 非对称） */}
+        <section className='grid grid-cols-1 gap-3.5 xl:grid-cols-24'>
+          <Card className='p-5 xl:col-span-15'>
+            <div className='flex flex-wrap items-center justify-between gap-2.5'>
+              <div className='flex flex-wrap items-center gap-2'>
+                <h2 className='text-card-title text-[var(--foreground-strong)]'>
+                  跨渠道发文吞吐
+                </h2>
+                <Badge variant='neutral'>
+                  日均{' '}
+                  <b className='mx-0.5 font-mono font-medium text-[var(--foreground-strong)] tabular-nums'>
+                    8,420
+                  </b>{' '}
+                  篇{' '}
+                  <span className='ms-1 font-mono text-[var(--success-fg)]'>
+                    +12.6%
+                  </span>
+                </Badge>
+              </div>
+
+              <div className='flex flex-wrap items-center gap-2'>
+                {/* 可开关序列图例 */}
+                <div className='flex items-center gap-1.5'>
+                  <button
+                    type='button'
+                    aria-pressed={seriesOn.pub}
+                    onClick={() => toggleSeries('pub')}
+                    className={cn(
+                      'inline-flex h-6 items-center gap-1.5 rounded-full border border-[var(--surface-border)] bg-[var(--surface)] px-2 text-xs text-[var(--foreground-secondary)] transition-all hover:bg-[var(--surface-hover)]',
+                      !seriesOn.pub &&
+                        'bg-[var(--surface-muted)] line-through opacity-45'
+                    )}
+                  >
+                    <i
+                      aria-hidden='true'
+                      className='size-2 rounded-[2px] bg-[var(--chart-1)]'
+                    />
+                    发布成功
+                  </button>
+                  <button
+                    type='button'
+                    aria-pressed={seriesOn.fail}
+                    onClick={() => toggleSeries('fail')}
+                    className={cn(
+                      'inline-flex h-6 items-center gap-1.5 rounded-full border border-[var(--surface-border)] bg-[var(--surface)] px-2 text-xs text-[var(--foreground-secondary)] transition-all hover:bg-[var(--surface-hover)]',
+                      !seriesOn.fail &&
+                        'bg-[var(--surface-muted)] line-through opacity-45'
+                    )}
+                  >
+                    <i
+                      aria-hidden='true'
+                      className='size-2 rounded-[2px] bg-[var(--chart-5)]'
+                    />
+                    异常重试 ×10
+                  </button>
+                </div>
+
+                {/* 7 / 14 / 30 天分段切换 */}
+                <div
+                  role='group'
+                  aria-label='时间范围'
+                  className='inline-flex h-7 items-center rounded-[8px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-0.5'
+                >
+                  {([7, 14, 30] as const).map((d) => (
+                    <button
+                      key={d}
+                      type='button'
+                      aria-pressed={range === d}
+                      onClick={() => setRange(d)}
+                      className={cn(
+                        'h-full rounded-[6px] px-2.5 text-xs transition-colors',
+                        range === d
+                          ? 'bg-[var(--surface)] font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.07)]'
+                          : 'text-[var(--foreground-tertiary)] hover:text-foreground'
+                      )}
+                    >
+                      {d}天
+                    </button>
+                  ))}
+                </div>
+
+                <Button
                   type='button'
-                  onClick={() => setRange(d)}
-                  className={
-                    range === d
-                      ? 'rounded-[5px] bg-card px-2.5 py-1 font-medium text-foreground shadow-2xs'
-                      : 'px-2.5 py-1 text-muted-foreground hover:text-foreground'
+                  variant='outline'
+                  size='xs'
+                  onClick={() =>
+                    appNotify.info(
+                      '正在生成经营简报',
+                      `将导出近 ${range} 天跨渠道发文吞吐 CSV / PDF 报表`
+                    )
                   }
                 >
-                  近 {d} 天
+                  <Download className='size-3.5' />
+                  导出
+                </Button>
+              </div>
+            </div>
+
+            <div className='mt-3 h-[252px] w-full'>
+              <ChartContainer
+                config={chartConfig}
+                className='aspect-auto h-full w-full'
+              >
+                <AreaChart
+                  data={chartData}
+                  margin={{ top: 10, right: 8, left: -16, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id='fillPub' x1='0' y1='0' x2='0' y2='1'>
+                      <stop
+                        offset='5%'
+                        stopColor='var(--color-pub)'
+                        stopOpacity={0.22}
+                      />
+                      <stop
+                        offset='95%'
+                        stopColor='var(--color-pub)'
+                        stopOpacity={0.01}
+                      />
+                    </linearGradient>
+                    <linearGradient id='fillFail' x1='0' y1='0' x2='0' y2='1'>
+                      <stop
+                        offset='5%'
+                        stopColor='var(--color-failScaled)'
+                        stopOpacity={0.18}
+                      />
+                      <stop
+                        offset='95%'
+                        stopColor='var(--color-failScaled)'
+                        stopOpacity={0.01}
+                      />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray='4 4' vertical={false} />
+                  <XAxis
+                    dataKey='date'
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={8}
+                    minTickGap={18}
+                  />
+                  <YAxis
+                    tickLine={false}
+                    axisLine={false}
+                    tickMargin={6}
+                    tickFormatter={(v: number) =>
+                      v >= 1000
+                        ? `${(v / 1000).toFixed(v % 1000 ? 1 : 0)}k`
+                        : `${v}`
+                    }
+                  />
+                  <ChartTooltip
+                    cursor={{
+                      stroke: 'var(--border-strong)',
+                      strokeDasharray: '3 3',
+                    }}
+                    content={<ChartTooltipContent />}
+                  />
+                  {seriesOn.pub && (
+                    <Area
+                      type='monotone'
+                      dataKey='pub'
+                      name='发布成功'
+                      stroke='var(--color-pub)'
+                      strokeWidth={2.2}
+                      fill='url(#fillPub)'
+                      activeDot={{ r: 4 }}
+                    />
+                  )}
+                  {seriesOn.fail && (
+                    <Area
+                      type='monotone'
+                      dataKey='failScaled'
+                      name='异常重试(×10)'
+                      stroke='var(--color-failScaled)'
+                      strokeWidth={2}
+                      fill='url(#fillFail)'
+                      activeDot={{ r: 4 }}
+                    />
+                  )}
+                </AreaChart>
+              </ChartContainer>
+            </div>
+          </Card>
+
+          <Card className='justify-between p-5 xl:col-span-9'>
+            <div className='flex items-center justify-between gap-2'>
+              <div className='flex items-center gap-2'>
+                <h2 className='text-card-title text-[var(--foreground-strong)]'>
+                  客户套餐分布
+                </h2>
+                <Badge variant='neutral' className='tabular-nums'>
+                  1,494 户
+                </Badge>
+              </div>
+              <Link
+                to='/users'
+                className='inline-flex items-center gap-0.5 text-xs text-primary hover:underline'
+              >
+                全部客户
+                <ChevronRight className='size-3.5' />
+              </Link>
+            </div>
+
+            <div className='mt-3.5 flex flex-1 flex-col justify-between gap-2.5'>
+              {PLAN_DIST.map((item) => (
+                <button
+                  key={item.code}
+                  type='button'
+                  onClick={() => {
+                    appMessage.info(`已按「${item.name}」筛选客户`)
+                    void navigate({
+                      to: '/users',
+                      search: { plan: [item.code] },
+                    })
+                  }}
+                  className='group/bar -mx-2 flex flex-col gap-1.5 rounded-[8px] px-2.5 py-2 text-start transition-colors hover:bg-[var(--surface-hover)]'
+                >
+                  <div className='flex items-baseline justify-between gap-2 text-[13px]'>
+                    <span className='inline-flex items-center font-normal text-[var(--foreground-strong)]'>
+                      {item.name}
+                      <ChevronRight className='ms-1 size-3.5 -translate-x-1 text-primary opacity-0 transition-all duration-150 group-hover/bar:translate-x-0 group-hover/bar:opacity-100' />
+                    </span>
+                    <span className='font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                      {item.label}
+                    </span>
+                  </div>
+                  <div className='h-[5px] w-full overflow-hidden rounded-full bg-[var(--g-200)]'>
+                    <div
+                      style={{
+                        width: `${((item.count / 543) * 100).toFixed(1)}%`,
+                        backgroundColor: item.barColor,
+                      }}
+                      className='h-full rounded-full transition-all duration-500'
+                    />
+                  </div>
                 </button>
               ))}
             </div>
-
-            <Button
-              variant='outline'
-              size='sm'
-              className='h-8 text-xs'
-              onClick={() => toast.success('已同步最新遥测快照')}
-            >
-              <RefreshCw className='size-3.5' />
-              刷新
-            </Button>
-            <Button
-              size='sm'
-              className='h-8 text-xs'
-              onClick={() => toast.info('预览提示：正式环境将导出当前区间 CSV/PDF 经营简报')}
-            >
-              <Download className='size-3.5' />
-              导出简报
-            </Button>
-          </div>
-        </div>
-
-        {/* 5 Telemetry Metric Cards (Pure Ink Numbers + Micro SVG Sparkline) */}
-        <section className='grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5'>
-          {kpis.map((kpi) => (
-            <Card key={kpi.label} className='gap-0 py-3.5 shadow-2xs'>
-              <CardContent className='px-4'>
-                <div className='text-xs text-muted-foreground'>{kpi.label}</div>
-                <div className='mt-2 flex items-end justify-between gap-2'>
-                  <div className='flex items-baseline gap-1'>
-                    <span className='text-[22px] leading-none font-semibold tracking-tight tabular-nums text-foreground'>
-                      {kpi.value}
-                    </span>
-                    {kpi.unit && (
-                      <span className='text-xs text-muted-foreground'>
-                        {kpi.unit}
-                      </span>
-                    )}
-                  </div>
-                  <Sparkline data={kpi.spark} width={68} height={24} tone='ink' />
-                </div>
-                <div className='mt-2.5 flex items-center gap-2 border-t border-border/60 pt-2 text-[11px] text-muted-foreground'>
-                  <span className='font-medium tabular-nums text-emerald-600 dark:text-emerald-400'>
-                    {kpi.delta}
-                  </span>
-                  <span className='h-2.5 w-px bg-border' />
-                  <span className='truncate'>{kpi.sub}</span>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+          </Card>
         </section>
 
-        {/* Main Telemetry Grid: Left SVG Trend (8 cols) + Right Resource & Plan Stack (4 cols) */}
-        <section className='grid grid-cols-1 gap-3.5 lg:grid-cols-12'>
-          <Card className='gap-3 py-4 shadow-2xs lg:col-span-8'>
-            <CardHeader className='flex-row items-start justify-between gap-2 px-5 pb-0'>
-              <div>
-                <CardTitle className='text-sm font-semibold'>
-                  全渠道内容发布趋势
-                </CardTitle>
-                <CardDescription className='text-xs'>
-                  移动光标可磁吸读取单日网站与自媒体成功开篇吞吐量
-                </CardDescription>
+        {/* 第三排：24 栅格（14 : 10 非对称） */}
+        <section className='grid grid-cols-1 gap-3.5 xl:grid-cols-24'>
+          <Card className='overflow-hidden xl:col-span-14'>
+            <div className='flex flex-wrap items-center justify-between gap-2 border-b border-[var(--row-border)] px-5 py-3.5'>
+              <h2 className='text-card-title text-[var(--foreground-strong)]'>
+                近期发布任务流
+              </h2>
+              <div className='flex items-center gap-2.5'>
+                <div className='inline-flex h-7 items-center rounded-[8px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-0.5'>
+                  {(
+                    [
+                      ['all', `全部 ${dashTasks.length}`],
+                      ['warning', `异常 ${warnCount}`],
+                      ['info', `运行中 ${runningCount}`],
+                    ] as const
+                  ).map(([key, text]) => (
+                    <button
+                      key={key}
+                      type='button'
+                      aria-pressed={taskFilter === key}
+                      onClick={() => setTaskFilter(key)}
+                      className={cn(
+                        'h-full rounded-[6px] px-2.5 text-xs tabular-nums transition-colors',
+                        taskFilter === key
+                          ? 'bg-[var(--surface)] font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.07)]'
+                          : 'text-[var(--foreground-tertiary)] hover:text-foreground'
+                      )}
+                    >
+                      {text}
+                    </button>
+                  ))}
+                </div>
+                <Link
+                  to='/module/$slug'
+                  params={{ slug: 'tasks' }}
+                  className='inline-flex items-center gap-0.5 text-xs text-primary hover:underline'
+                >
+                  更多
+                  <ChevronRight className='size-3.5' />
+                </Link>
               </div>
-              <Link
-                to='/module/$slug'
-                params={{ slug: 'article-stats' }}
-                className='inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground'
-              >
-                发文归因
-                <ArrowUpRight className='size-3.5' />
-              </Link>
-            </CardHeader>
-            <CardContent className='px-5'>
-              <SvgTelemetryChart
-                data={trendData}
-                primaryLabel='网站发布'
-                secondaryLabel='自媒体发布'
-                unit=' 篇'
-                height={222}
-              />
-              <div className='mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3 text-xs text-muted-foreground'>
-                <span>
-                  今日累计 <strong className='tabular-nums text-foreground'>1,284 篇</strong>
-                </span>
-                <span>
-                  较昨日均值{' '}
-                  <strong className='tabular-nums text-emerald-600 dark:text-emerald-400'>
-                    +12.8%
-                  </strong>
-                </span>
-                <span>
-                  全渠道综合成功率{' '}
-                  <strong className='tabular-nums text-foreground'>98.6%</strong>
-                </span>
-              </div>
-            </CardContent>
+            </div>
+
+            <Table>
+              <TableHeader>
+                <TableRow className='hover:bg-transparent'>
+                  <TableHead className='ps-5'>单号</TableHead>
+                  <TableHead>文章标题 / 客户</TableHead>
+                  <TableHead>目标渠道</TableHead>
+                  <TableHead className='text-end'>算力</TableHead>
+                  <TableHead className='ps-5'>状态</TableHead>
+                  <TableHead className='pe-5 text-end'>时间</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredTasks.map((tk) => (
+                  <TableRow
+                    key={tk.id}
+                    onClick={() => setActiveTask(tk)}
+                    className='cursor-pointer'
+                  >
+                    <TableCell className='ps-5 font-mono text-xs text-[var(--foreground-tertiary)]'>
+                      {tk.id}
+                    </TableCell>
+                    <TableCell>
+                      <div className='max-w-[196px] truncate font-medium text-[var(--foreground-strong)]'>
+                        {tk.title}
+                      </div>
+                      <div className='text-xs text-[var(--foreground-muted)]'>
+                        {tk.client}
+                      </div>
+                    </TableCell>
+                    <TableCell className='text-[13px]'>{tk.channel}</TableCell>
+                    <TableCell className='text-end font-mono tabular-nums'>
+                      {tk.credits}
+                    </TableCell>
+                    <TableCell className='ps-5'>
+                      <StatusBadge
+                        tone={tk.statusTone}
+                        label={tk.statusLabel}
+                      />
+                    </TableCell>
+                    <TableCell className='pe-5 text-end font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                      {tk.time}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           </Card>
 
-          <div className='flex flex-col gap-3.5 lg:col-span-4'>
-            {/* Resource Health & 24h Tracker */}
-            <Card className='gap-3 py-4 shadow-2xs'>
-              <CardHeader className='flex-row items-center justify-between px-4.5 pb-0'>
-                <div>
-                  <CardTitle className='text-sm font-semibold'>
-                    资源池运行状态
-                  </CardTitle>
-                  <CardDescription className='text-xs'>
-                    主力生成通道近 24 小时分时可用率
-                  </CardDescription>
-                </div>
+          <Card className='flex flex-col justify-between p-5 xl:col-span-10'>
+            <div>
+              <div className='flex items-center justify-between gap-2'>
+                <h2 className='text-card-title text-[var(--foreground-strong)]'>
+                  模型通道 24h 水位
+                </h2>
                 <Link
                   to='/ai-models'
-                  className='inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground'
+                  className='inline-flex items-center gap-0.5 text-xs text-primary hover:underline'
                 >
-                  通道池
-                  <ArrowUpRight className='size-3.5' />
+                  通道治理
+                  <ChevronRight className='size-3.5' />
                 </Link>
-              </CardHeader>
-              <CardContent className='flex flex-col gap-3 px-4.5'>
-                {primaryChannel && <Tracker data={primaryChannel.slots24h} />}
-
-                <div className='grid grid-cols-2 divide-x divide-border border-t border-border/70 pt-2.5 text-xs'>
-                  <div className='pr-3'>
-                    <div className='text-[11px] text-muted-foreground'>
-                      在线模型通道
-                    </div>
-                    <div className='mt-0.5 text-base font-semibold tabular-nums text-foreground'>
-                      {enabledChannels}{' '}
-                      <span className='text-xs font-normal text-muted-foreground'>
-                        / {channels.length}
-                      </span>
-                    </div>
-                    <div className='text-[11px] text-muted-foreground'>
-                      {coolingChannels > 0
-                        ? `${coolingChannels} 条限流冷却中`
-                        : '全部响应正常'}
-                    </div>
-                  </div>
-                  <div className='pl-3'>
-                    <div className='text-[11px] text-muted-foreground'>
-                      绑定自媒体账号
-                    </div>
-                    <div className='mt-0.5 text-base font-semibold tabular-nums text-foreground'>
-                      426{' '}
-                      <span className='text-xs font-normal text-muted-foreground'>
-                        个
-                      </span>
-                    </div>
-                    <div className='text-[11px] text-muted-foreground'>
-                      正常 418 · 授权临期 8
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Plan Distribution BarList */}
-            <Card className='flex-1 gap-3 py-4 shadow-2xs'>
-              <CardHeader className='flex-row items-center justify-between px-4.5 pb-0'>
-                <div>
-                  <CardTitle className='text-sm font-semibold'>
-                    会员套餐持有分布
-                  </CardTitle>
-                  <CardDescription className='text-xs'>
-                    近 30 天续费率 86.4%
-                  </CardDescription>
-                </div>
-                <Link
-                  to='/users'
-                  className='inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground'
-                >
-                  客户列表
-                  <ArrowUpRight className='size-3.5' />
-                </Link>
-              </CardHeader>
-              <CardContent className='px-4.5'>
-                <BarList data={planDistribution} />
-              </CardContent>
-            </Card>
-          </div>
-        </section>
-
-        {/* Bottom Operational Row: Recent Tasks Table (7 cols) + Pending Inbox (5 cols) */}
-        <section className='grid grid-cols-1 gap-3.5 lg:grid-cols-12'>
-          <Card className='gap-0 overflow-hidden py-0 shadow-2xs lg:col-span-7'>
-            <CardHeader className='flex-row items-center justify-between px-5 py-3.5'>
-              <div>
-                <CardTitle className='text-sm font-semibold'>
-                  最近发布执行流
-                </CardTitle>
-                <CardDescription className='text-xs'>
-                  跨企业 CMS 站点与自媒体平台的实时任务队列
-                </CardDescription>
               </div>
-              <Link
-                to='/module/$slug'
-                params={{ slug: 'self-media-tasks' }}
-                className='inline-flex items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground'
-              >
-                全部任务
-                <ArrowUpRight className='size-3.5' />
-              </Link>
-            </CardHeader>
-            <div className='overflow-x-auto border-t border-border/70'>
-              <table className='w-full border-collapse text-left text-xs'>
-                <thead>
-                  <tr className='border-b border-border/70 bg-muted/40 text-[11px] text-muted-foreground'>
-                    <th className='px-5 py-2.5 font-medium'>稿件标题 / 客户</th>
-                    <th className='px-3 py-2.5 font-medium'>目标渠道</th>
-                    <th className='px-3 py-2.5 font-medium'>更新时间</th>
-                    <th className='px-3 py-2.5 font-medium'>算力结算</th>
-                    <th className='px-5 py-2.5 text-right font-medium'>状态</th>
-                  </tr>
-                </thead>
-                <tbody className='divide-y divide-border/60'>
-                  {RECENT_TASKS.map((task) => (
-                    <tr key={task.id} className='hover:bg-muted/30'>
-                      <td className='px-5 py-2.5'>
-                        <span className='font-medium text-foreground'>
-                          {task.title}
-                        </span>
-                        <span className='ml-1.5 text-muted-foreground'>
-                          · {task.client}
-                        </span>
-                      </td>
-                      <td className='px-3 py-2.5 text-muted-foreground'>
-                        {task.channel}
-                      </td>
-                      <td className='px-3 py-2.5 font-mono text-[11px] tabular-nums text-muted-foreground'>
-                        {task.time}
-                      </td>
-                      <td className='px-3 py-2.5 tabular-nums text-foreground'>
-                        {task.credits}
-                      </td>
-                      <td className='px-5 py-2.5 text-right'>
-                        <span className='inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground'>
-                          <span
-                            className={
-                              task.status === 'ok'
-                                ? 'size-1.5 rounded-full bg-emerald-500'
-                                : task.status === 'run'
-                                  ? 'size-1.5 rounded-full bg-sky-500'
-                                  : 'size-1.5 rounded-full bg-amber-500'
-                            }
-                          />
-                          {task.statusText}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+              <div className='mt-3.5 space-y-3'>
+                {channelMonitors.map((ch) => (
+                  <div key={ch.name}>
+                    <div className='mb-1.5 flex items-center gap-2'>
+                      <span className='text-[13px] text-[var(--foreground-strong)]'>
+                        {ch.name}
+                      </span>
+                      <Badge variant={ch.tone}>{ch.badge}</Badge>
+                      <span className='ms-auto font-mono text-xs text-[var(--foreground-muted)] tabular-nums'>
+                        预算 {ch.quotaText}
+                      </span>
+                    </div>
+                    <Tracker data={ch.slots} />
+                  </div>
+                ))}
+              </div>
             </div>
-          </Card>
 
-          <Card className='gap-0 py-0 shadow-2xs lg:col-span-5'>
-            <CardHeader className='flex-row items-center justify-between px-5 py-3.5'>
-              <div>
-                <CardTitle className='text-sm font-semibold'>
-                  待处理运营事项
-                </CardTitle>
-                <CardDescription className='text-xs'>
-                  需人工介入审核或跟进续费的实时提醒
-                </CardDescription>
-              </div>
-              <span className='rounded-md bg-muted px-2 py-0.5 font-mono text-[11px] tabular-nums text-foreground'>
-                3 项待办
-              </span>
-            </CardHeader>
-            <CardContent className='divide-y divide-border/70 border-t border-border/70 px-5 py-0'>
-              <div className='flex items-start justify-between gap-3 py-3'>
-                <div className='flex items-start gap-2.5'>
-                  <span className='mt-1.5 size-1.5 shrink-0 rounded-full bg-rose-500' />
-                  <div>
-                    <div className='text-xs font-medium text-foreground'>
-                      共享模型凭证额度预警
-                    </div>
-                    <p className='mt-0.5 text-[11px] text-muted-foreground'>
-                      「火山方舟 · 默认主力生成池 A」今日额度已消耗 86.1%
-                    </p>
-                    <Link
-                      to='/ai-models'
-                      className='mt-1 inline-block text-[11px] font-medium text-foreground underline underline-offset-4'
-                    >
-                      前往调整配额 →
-                    </Link>
-                  </div>
-                </div>
-                <span className='shrink-0 text-[11px] text-muted-foreground'>
-                  12 分钟前
+            <Alert
+              variant='warning'
+              className='mt-4 items-center px-3.5 py-2.5 [&>svg]:mt-0'
+            >
+              <FileCheck2 className='size-4' />
+              <div className='flex flex-1 flex-wrap items-center gap-1.5'>
+                <AlertTitle>{pendingApprovals} 条企业实名认证待审核</AlertTitle>
+                <span className='text-xs text-[var(--foreground-tertiary)]'>
+                  · 最早等待 26h
                 </span>
+                <Link
+                  to='/approvals'
+                  className='ms-auto text-xs font-medium text-primary hover:underline'
+                >
+                  立即处理 →
+                </Link>
               </div>
-
-              <div className='flex items-start justify-between gap-3 py-3'>
-                <div className='flex items-start gap-2.5'>
-                  <span className='mt-1.5 size-1.5 shrink-0 rounded-full bg-amber-500' />
-                  <div>
-                    <div className='text-xs font-medium text-foreground'>
-                      近 7 天临期会员跟进
-                    </div>
-                    <p className='mt-0.5 text-[11px] text-muted-foreground'>
-                      谨诚律所、瑞德财税、晨曦医疗等客户套餐即将到期
-                    </p>
-                    <Link
-                      to='/users'
-                      search={{ status: ['expiring'] }}
-                      className='mt-1 inline-block text-[11px] font-medium text-foreground underline underline-offset-4'
-                    >
-                      筛选临期客户 →
-                    </Link>
-                  </div>
-                </div>
-                <span className='shrink-0 text-[11px] text-muted-foreground'>
-                  今日
-                </span>
-              </div>
-
-              <div className='flex items-start justify-between gap-3 py-3'>
-                <div className='flex items-start gap-2.5'>
-                  <span className='mt-1.5 size-1.5 shrink-0 rounded-full bg-sky-500' />
-                  <div>
-                    <div className='text-xs font-medium text-foreground'>
-                      实名认证资质待核验
-                    </div>
-                    <p className='mt-0.5 text-[11px] text-muted-foreground'>
-                      共 6 条企业营业执照与律所执业证申请等待审核
-                    </p>
-                    <Link
-                      to='/module/$slug'
-                      params={{ slug: 'authentication' }}
-                      className='mt-1 inline-block text-[11px] font-medium text-foreground underline underline-offset-4'
-                    >
-                      前往核验 →
-                    </Link>
-                  </div>
-                </div>
-                <span className='shrink-0 text-[11px] text-muted-foreground'>
-                  今日
-                </span>
-              </div>
-            </CardContent>
+            </Alert>
           </Card>
         </section>
       </Main>
+
+      {/* 任务执行回执弹窗 */}
+      <Dialog
+        open={!!activeTask}
+        onOpenChange={(open) => !open && setActiveTask(null)}
+      >
+        <DialogContent size='sm'>
+          {activeTask && (
+            <>
+              <DialogHeader>
+                <DialogTitle>任务执行回执 · {activeTask.id}</DialogTitle>
+              </DialogHeader>
+              <dl className='grid grid-cols-1 gap-x-6 gap-y-4 pt-1 text-sm sm:grid-cols-2'>
+                <div>
+                  <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                    文章标题
+                  </dt>
+                  <dd className='mt-0.5 font-medium text-[var(--foreground-strong)]'>
+                    {activeTask.title}
+                  </dd>
+                </div>
+                <div>
+                  <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                    所属租户
+                  </dt>
+                  <dd className='mt-0.5 text-foreground'>{activeTask.client}</dd>
+                </div>
+                <div>
+                  <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                    分发渠道
+                  </dt>
+                  <dd className='mt-0.5 text-foreground'>
+                    {activeTask.channel}
+                  </dd>
+                </div>
+                <div>
+                  <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                    算力记账
+                  </dt>
+                  <dd className='mt-0.5 font-mono tabular-nums'>
+                    {activeTask.credits} 点
+                  </dd>
+                </div>
+                <div>
+                  <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                    当前状态
+                  </dt>
+                  <dd className='mt-0.5'>
+                    <StatusBadge
+                      tone={activeTask.statusTone}
+                      label={activeTask.statusLabel}
+                    />
+                  </dd>
+                </div>
+                <div>
+                  <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                    最新回执
+                  </dt>
+                  <dd className='mt-0.5 font-mono tabular-nums'>
+                    今日 {activeTask.time}
+                  </dd>
+                </div>
+              </dl>
+              <DialogFooter className='border-t border-[var(--row-border)] pt-3.5'>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  onClick={() => setActiveTask(null)}
+                >
+                  关闭
+                </Button>
+                {activeTask.statusTone === 'warning' && (
+                  <Button
+                    type='button'
+                    size='sm'
+                    onClick={() => {
+                      retryDashTask(activeTask.id)
+                      setActiveTask(null)
+                      appMessage.success('已重新推入高优分发队列')
+                    }}
+                  >
+                    立即重试
+                  </Button>
+                )}
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

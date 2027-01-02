@@ -4,33 +4,54 @@ import {
   type ColumnDef,
   type ColumnVisibilityState,
   type SortingState,
-  flexRender,
   useTable,
 } from '@tanstack/react-table'
+import { zodResolver } from '@hookform/resolvers/zod'
 import {
+  Ban,
   Coins,
   Download,
   ExternalLink,
+  Eye,
   MoreHorizontal,
   Plus,
-  Power,
-  Settings2,
+  RotateCcw,
   Trash2,
 } from 'lucide-react'
-import { toast } from 'sonner'
+import { Controller, useForm } from 'react-hook-form'
+import z from 'zod'
+import { useTableUrlState } from '@/hooks/use-table-url-state'
+import { appMessage, appNotify } from '@/lib/feedback'
+import { cn } from '@/lib/utils'
+import {
+  type ClientState,
+  CUSTOMER_INDUSTRIES,
+  type MockCustomer,
+  PLAN_CATALOG,
+  type PlanCode,
+  useMockStore,
+} from '@/mocks/mock-db'
 import {
   DataTableBulkActions,
   DataTableColumnHeader,
-  DataTablePagination,
-  DataTableToolbar,
   type DataTableFeatures,
   dataTableFeatures,
+  DataTableFilterCard,
+  DataTablePanel,
 } from '@/components/data-table'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
-import { Badge } from '@/components/ui/badge'
+import { Badge, StatusBadge, type StatusTone } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,83 +59,138 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { useTableUrlState } from '@/hooks/use-table-url-state'
-import { cn } from '@/lib/utils'
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import {
-  type ClientState,
-  type MockClient,
-  PLAN_CATALOG,
-  useMockStore,
-} from '@/mocks/mock-db'
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { ClientGovernanceSheet } from './client-governance-sheet'
 import { CreditsAdjustDialog } from './credits-adjust-dialog'
 
 const route = getRouteApi('/_authenticated/users/')
 
-const STATE_META: Record<
-  ClientState,
-  { label: string; dotClass: string; textClass: string }
-> = {
-  active: {
-    label: '正常服务',
-    dotClass: 'bg-emerald-500',
-    textClass: 'text-foreground',
-  },
-  expiring: {
-    label: '7日临期',
-    dotClass: 'bg-amber-500',
-    textClass: 'text-amber-600 dark:text-amber-400 font-medium',
-  },
-  trial: {
-    label: '试用体验',
-    dotClass: 'bg-sky-500',
-    textClass: 'text-foreground',
-  },
-  expired: {
-    label: '到期锁定',
-    dotClass: 'bg-rose-500',
-    textClass: 'text-muted-foreground',
-  },
-  disabled: {
-    label: '手工停用',
-    dotClass: 'bg-zinc-400',
-    textClass: 'text-muted-foreground line-through',
-  },
+const STATE_META: Record<ClientState, { label: string; tone: StatusTone }> = {
+  active: { label: '正常服务', tone: 'success' },
+  expiring: { label: '7日临期', tone: 'warning' },
+  trial: { label: '试用体验', tone: 'info' },
+  disabled: { label: '已停用', tone: 'neutral' },
+}
+
+const createCustomerSchema = z.object({
+  name: z.string().trim().min(2, '请输入营业执照企业主体全称'),
+  username: z.string().trim().min(3, '请输入手机号、@账号或企业邮箱'),
+  industry: z.string().min(1),
+  planCode: z.enum(['flagship', 'pro', 'basic', 'trial']),
+})
+
+type CreateCustomerForm = z.infer<typeof createCustomerSchema>
+
+function exportCustomersCsv(rows: MockCustomer[], label: string) {
+  const escapeCell = (v: string | number) => {
+    const str = String(v)
+    // Formula injection guard
+    const safe = /^[=+\-@]/.test(str) ? `'${str}` : str
+    return `"${safe.replace(/"/g, '""')}"`
+  }
+  const header = [
+    '客户编号',
+    '企业名称',
+    '主登录账号',
+    '行业',
+    '订阅套餐',
+    '服务状态',
+    '站点配额',
+    '自媒体号配额',
+    '可用算力(点)',
+    '到期日期',
+  ]
+  const lines = [
+    header.join(','),
+    ...rows.map((c) =>
+      [
+        c.id,
+        c.name,
+        `@${c.username}`,
+        c.industry,
+        c.planName,
+        STATE_META[c.state].label,
+        `${c.siteUsed}/${c.siteLimit}`,
+        `${c.mediaUsed}/${c.mediaLimit}`,
+        c.credits,
+        c.expire,
+      ]
+        .map(escapeCell)
+        .join(',')
+    ),
+  ]
+  const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], {
+    type: 'text/csv;charset=utf-8;',
+  })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `getfa-customers-${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+  appNotify.success(
+    `已导出${label} ${rows.length} 家企业客户台账 CSV`,
+    '已附加 UTF-8 BOM 与公式注入转义'
+  )
 }
 
 export function Users() {
   const search = route.useSearch()
   const navigate = route.useNavigate()
 
-  const clients = useMockStore((s) => s.clients)
-  const toggleClientStatus = useMockStore((s) => s.toggleClientStatus)
-  const deleteClients = useMockStore((s) => s.deleteClients)
+  const customers = useMockStore((s) => s.customers)
+  const createCustomer = useMockStore((s) => s.createCustomer)
+  const disableCustomers = useMockStore((s) => s.disableCustomers)
+  const enableCustomers = useMockStore((s) => s.enableCustomers)
+  const deleteZeroLedgerCustomers = useMockStore(
+    (s) => s.deleteZeroLedgerCustomers
+  )
 
-  // Sheet & Dialog states
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [sheetMode, setSheetMode] = useState<'create' | 'edit'>('edit')
-  const [sheetTab, setSheetTab] = useState('profile')
-  const [activeClientId, setActiveClientId] = useState<number | null>(null)
+  const [sheetTab, setSheetTab] = useState('overview')
+  const [activeCustomerId, setActiveCustomerId] = useState<string | null>(null)
 
-  const [creditClientId, setCreditClientId] = useState<number | null>(null)
-  const [creditDialogOpen, setCreditDialogOpen] = useState(false)
+  const [creditCustomerId, setCreditCustomerId] = useState<string | null>(null)
+  const [creditOpen, setCreditOpen] = useState(false)
 
-  const activeClient = useMemo(
-    () => clients.find((c) => c.id === activeClientId) ?? null,
-    [clients, activeClientId]
+  const [createOpen, setCreateOpen] = useState(false)
+
+  const [disableIds, setDisableIds] = useState<string[]>([])
+  const [disableReason, setDisableReason] = useState('')
+  const [disableError, setDisableError] = useState(false)
+
+  const activeCustomer = useMemo(
+    () => customers.find((c) => c.id === activeCustomerId) ?? null,
+    [customers, activeCustomerId]
   )
-  const creditClient = useMemo(
-    () => clients.find((c) => c.id === creditClientId) ?? null,
-    [clients, creditClientId]
+  const creditCustomer = useMemo(
+    () => customers.find((c) => c.id === creditCustomerId) ?? null,
+    [customers, creditCustomerId]
   )
+
+  const createForm = useForm<CreateCustomerForm>({
+    resolver: zodResolver(createCustomerSchema),
+    defaultValues: {
+      name: '',
+      username: '',
+      industry: CUSTOMER_INDUSTRIES[0],
+      planCode: 'pro',
+    },
+  })
 
   const [rowSelection, setRowSelection] = useState({})
   const [columnVisibility, setColumnVisibility] =
@@ -133,25 +209,32 @@ export function Users() {
     pagination: { defaultPage: 1, defaultPageSize: 10 },
     globalFilter: { enabled: false },
     columnFilters: [
-      { columnId: 'companyName', searchKey: 'keyword', type: 'string' },
+      { columnId: 'name', searchKey: 'keyword', type: 'string' },
       { columnId: 'state', searchKey: 'status', type: 'array' },
       { columnId: 'planCode', searchKey: 'plan', type: 'array' },
+      { columnId: 'industry', searchKey: 'industry', type: 'array' },
+      { columnId: 'ledgerAttr', searchKey: 'ledger', type: 'array' },
     ],
   })
 
-  const openGovernance = (client: MockClient, tab = 'profile') => {
-    setActiveClientId(client.id)
-    setSheetMode('edit')
+  const openGovernance = (c: MockCustomer, tab = 'overview') => {
+    setActiveCustomerId(c.id)
     setSheetTab(tab)
     setSheetOpen(true)
   }
 
-  const openCredits = (client: MockClient) => {
-    setCreditClientId(client.id)
-    setCreditDialogOpen(true)
+  const openCredit = (c: MockCustomer) => {
+    setCreditCustomerId(c.id)
+    setCreditOpen(true)
   }
 
-  const columns = useMemo<ColumnDef<DataTableFeatures, MockClient>[]>(
+  const requestDisable = (ids: string[]) => {
+    setDisableIds(ids)
+    setDisableReason('')
+    setDisableError(false)
+  }
+
+  const columns = useMemo<ColumnDef<DataTableFeatures, MockCustomer>[]>(
     () => [
       {
         id: 'select',
@@ -163,42 +246,44 @@ export function Users() {
             }
             onCheckedChange={(val) => table.toggleAllPageRowsSelected(!!val)}
             aria-label='全选本页'
-            className='translate-y-0.5'
           />
         ),
         cell: ({ row }) => (
           <Checkbox
             checked={row.getIsSelected()}
             onCheckedChange={(val) => row.toggleSelected(!!val)}
-            aria-label='选择客户行'
-            className='translate-y-0.5'
+            aria-label={`选择 ${row.original.name}`}
           />
         ),
+        meta: { className: 'w-[42px] ps-4! pe-1!' },
         enableSorting: false,
         enableHiding: false,
       },
       {
-        accessorKey: 'companyName',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='企业客户 / 登录账号' />
-        ),
+        accessorKey: 'name',
+        header: () => <span>企业客户 / 登录账号</span>,
         cell: ({ row }) => {
-          const item = row.original
+          const c = row.original
           return (
-            <div className='min-w-[210px] py-0.5'>
-              <div className='flex items-center gap-1.5'>
+            <div className='flex max-w-[256px] min-w-[200px] items-center gap-2.5'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+                {c.name.slice(0, 1)}
+              </span>
+              <div className='flex min-w-0 flex-col gap-0.5'>
                 <button
                   type='button'
-                  onClick={() => openGovernance(item, 'profile')}
-                  className='truncate text-start text-xs font-medium text-foreground hover:underline'
+                  onClick={() => openGovernance(c, 'overview')}
+                  className='truncate text-start text-[14px] leading-5 font-medium text-foreground underline-offset-3 hover:text-primary hover:underline'
                 >
-                  {item.companyName}
+                  {c.name}
                 </button>
-              </div>
-              <div className='mt-0.5 flex items-center gap-2 text-[11px] text-muted-foreground'>
-                <span className='font-mono'>@{item.username}</span>
-                <span>·</span>
-                <span>{item.industry}</span>
+                <div className='flex items-center gap-1.5 text-xs leading-4 text-[var(--foreground-muted)]'>
+                  <span className='font-mono'>{c.id}</span>
+                  <span>·</span>
+                  <span className='font-mono'>@{c.username}</span>
+                  <span>·</span>
+                  <span className='truncate'>{c.industry}</span>
+                </div>
               </div>
             </div>
           )
@@ -208,10 +293,9 @@ export function Users() {
           if (!q) return true
           const c = row.original
           return (
-            c.companyName.toLowerCase().includes(q) ||
-            c.companyShortName.toLowerCase().includes(q) ||
+            c.name.toLowerCase().includes(q) ||
+            c.id.toLowerCase().includes(q) ||
             c.username.toLowerCase().includes(q) ||
-            c.phone.includes(q) ||
             c.industry.toLowerCase().includes(q)
           )
         },
@@ -219,190 +303,242 @@ export function Users() {
       },
       {
         accessorKey: 'planCode',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='订阅套餐' />
-        ),
+        header: () => <span>订阅套餐</span>,
         cell: ({ row }) => (
-          <Badge
-            variant='outline'
-            className='rounded-md px-2 py-0.5 text-[11px] font-normal'
-          >
-            {row.original.planName}
-          </Badge>
+          <Badge variant={row.original.planTone}>{row.original.planName}</Badge>
         ),
         filterFn: (row, id, value) =>
           Array.isArray(value) && value.includes(row.getValue(id)),
       },
       {
         accessorKey: 'state',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='服务状态' />
-        ),
+        header: () => <span>服务状态</span>,
         cell: ({ row }) => {
-          const meta = STATE_META[row.original.state]
-          return (
-            <div className='flex items-center gap-1.5 text-xs whitespace-nowrap'>
-              <span
-                className={cn('size-1.5 shrink-0 rounded-full', meta.dotClass)}
-              />
-              <span className={meta.textClass}>{meta.label}</span>
-            </div>
-          )
+          const st = STATE_META[row.original.state]
+          return <StatusBadge tone={st.tone} label={st.label} />
         },
         filterFn: (row, id, value) =>
           Array.isArray(value) && value.includes(row.getValue(id)),
       },
       {
+        id: 'industry',
+        accessorKey: 'industry',
+        header: () => <span>所属行业</span>,
+        cell: ({ row }) => <span>{row.original.industry}</span>,
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+        enableHiding: true,
+      },
+      {
+        id: 'ledgerAttr',
+        accessorFn: (row) => (row.paid ? 'paid' : 'zero'),
+        header: () => <span>账本属性</span>,
+        cell: ({ row }) =>
+          row.original.paid ? (
+            <Badge variant='neutral'>有流水保护</Badge>
+          ) : (
+            <Badge variant='warning'>零流水新号</Badge>
+          ),
+        filterFn: (row, id, value) =>
+          Array.isArray(value) && value.includes(row.getValue(id)),
+        enableHiding: true,
+      },
+      {
         id: 'resources',
-        header: () => (
-          <span className='text-xs font-medium'>站点 / 自媒体号</span>
-        ),
+        accessorFn: (row) => row.mediaUsed,
+        header: () => <span>站点 / 自媒体号</span>,
         cell: ({ row }) => {
           const c = row.original
+          const ratio = c.mediaUsed / Math.max(1, c.mediaLimit)
           return (
-            <div className='font-mono text-xs whitespace-nowrap tabular-nums'>
-              <span>
-                {c.websiteUsed}/{c.websiteLimit} 站
-              </span>
-              <span className='mx-1.5 text-muted-foreground/50'>·</span>
-              <span className='text-muted-foreground'>
-                {c.mediaAccountCount} 号
+            <div className='flex items-center gap-2'>
+              <div className='hidden h-[5px] w-11 shrink-0 overflow-hidden rounded-full bg-[var(--g-200)] xl:block'>
+                <div
+                  style={{ width: `${Math.min(100, Math.round(ratio * 100))}%` }}
+                  className={cn(
+                    'h-full rounded-full',
+                    ratio >= 0.9 ? 'bg-[var(--warning)]' : 'bg-primary'
+                  )}
+                />
+              </div>
+              <span className='text-xs text-[var(--foreground-secondary)] tabular-nums'>
+                <span className='font-mono'>
+                  {c.siteUsed}/{c.siteLimit}
+                </span>{' '}
+                站 ·{' '}
+                <span className='font-mono'>
+                  {c.mediaUsed}/{c.mediaLimit}
+                </span>{' '}
+                号
               </span>
             </div>
           )
         },
       },
       {
-        accessorKey: 'todayPublished',
+        accessorKey: 'credits',
         header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='今日 / 累计发文' />
+          <DataTableColumnHeader
+            column={column}
+            title='可用算力 (点)'
+            align='right'
+          />
         ),
+        meta: { className: 'text-end tabular-nums w-[136px]' },
         cell: ({ row }) => {
           const c = row.original
+          const low = c.credits < 3500
           return (
-            <div className='font-mono text-xs whitespace-nowrap tabular-nums'>
-              <span className='font-medium text-foreground'>
-                {c.todayPublished}
-              </span>
-              <span className='mx-1 text-muted-foreground/50'>/</span>
-              <span className='text-muted-foreground'>
-                {c.totalPublished.toLocaleString()}
-              </span>
-            </div>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type='button'
+                  onClick={() => openCredit(c)}
+                  className={cn(
+                    'font-mono tabular-nums underline decoration-dotted underline-offset-3 transition-colors hover:text-primary',
+                    low
+                      ? 'font-medium text-[var(--warning-fg)]'
+                      : 'text-[var(--foreground-strong)]'
+                  )}
+                >
+                  {c.credits.toLocaleString('zh-CN')}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>点击手工调账</TooltipContent>
+            </Tooltip>
           )
         },
       },
       {
-        accessorKey: 'creditsBalance',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='可用算力 (点)' />
-        ),
-        cell: ({ row }) => {
-          const c = row.original
-          return (
-            <button
-              type='button'
-              onClick={() => openCredits(c)}
-              className='group text-start font-mono text-xs whitespace-nowrap tabular-nums'
-              title='点击手工调账'
-            >
-              <span
-                className={cn(
-                  'font-medium group-hover:underline',
-                  c.creditsBalance < 3000
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-foreground'
-                )}
-              >
-                {c.creditsBalance.toLocaleString()}
-              </span>
-              {c.creditsFrozen > 0 && (
-                <span className='ms-1.5 text-[10px] text-muted-foreground'>
-                  冻 {c.creditsFrozen}
-                </span>
-              )}
-            </button>
-          )
-        },
-      },
-      {
-        accessorKey: 'expiresAt',
-        header: ({ column }) => (
-          <DataTableColumnHeader column={column} title='服务到期时间' />
-        ),
+        accessorKey: 'expire',
+        header: () => <span>到期日期</span>,
+        // 右对齐数字列后接左对齐列强制 pl-5 (20px) 防撞缓冲
+        meta: { className: 'ps-5!' },
         cell: ({ row }) => (
-          <span className='font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums'>
-            {row.original.expiresAt}
+          <span className='font-mono text-[13px] text-[var(--foreground-tertiary)] tabular-nums'>
+            {row.original.expire}
+          </span>
+        ),
+      },
+      {
+        accessorKey: 'active',
+        header: () => <span>最近活跃</span>,
+        cell: ({ row }) => (
+          <span className='text-[13px] text-[var(--foreground-tertiary)]'>
+            {row.original.active}
           </span>
         ),
       },
       {
         id: 'actions',
-        header: () => <div className='text-end text-xs font-medium'>操作</div>,
+        header: () => <div className='text-end'>操作</div>,
+        meta: {
+          thClassName:
+            'sm:sticky sm:end-0 sm:z-[2] sm:bg-[var(--surface-muted)] sm:shadow-[-1px_0_0_var(--surface-border)] pe-4!',
+          tdClassName:
+            'sm:sticky sm:end-0 sm:z-[1] sm:bg-[var(--surface)] sm:group-hover/row:bg-[var(--surface-hover)] sm:group-data-[state=selected]/row:bg-[var(--primary-row)] sm:shadow-[-1px_0_0_var(--row-border)] pe-4!',
+        },
         cell: ({ row }) => {
-          const item = row.original
+          const c = row.original
           return (
             <div className='flex items-center justify-end gap-1'>
               <Button
+                type='button'
                 variant='ghost'
-                size='sm'
-                className='h-7 px-2 text-xs'
-                onClick={() => openGovernance(item, 'profile')}
+                size='xs'
+                onClick={() => openGovernance(c, 'overview')}
               >
                 治理
               </Button>
               <Button
+                type='button'
                 variant='ghost'
-                size='sm'
-                className='h-7 px-2 text-xs'
-                onClick={() => openCredits(item)}
+                size='xs'
+                onClick={() => openCredit(c)}
               >
                 调账
               </Button>
-              <DropdownMenu>
+
+              <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
-                  <Button variant='ghost' size='icon' className='size-7'>
-                    <MoreHorizontal className='size-3.5' />
-                    <span className='sr-only'>更多客户操作</span>
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='icon-xs'
+                    aria-label='更多客户操作'
+                  >
+                    <MoreHorizontal className='size-4' />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align='end' className='w-44 text-xs'>
+                <DropdownMenuContent align='end' className='w-48'>
                   <DropdownMenuItem
-                    onClick={() => openGovernance(item, 'renew')}
+                    onClick={() => openGovernance(c, 'overview')}
                   >
-                    <Settings2 className='size-3.5' />
-                    开通 / 续费套餐
+                    <Eye className='size-3.5' />
+                    客户治理详情
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => openGovernance(item, 'platforms')}
-                  >
+                  <DropdownMenuItem onClick={() => openCredit(c)}>
                     <Coins className='size-3.5' />
-                    14 平台账号上限
+                    算力手工调账
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() =>
-                      toast.info(
-                        `已签发一次性免密代登录票据（60s 有效），正在模拟进入「${item.companyShortName}」终端客户工作台`
+                      appNotify.info(
+                        '已签发 30s 一次性代登票据',
+                        `正在以 sessionStorage 隔离模式进入「${c.name}」工作台（D-03）`
                       )
                     }
                   >
                     <ExternalLink className='size-3.5' />
-                    免密进入客户工作台
+                    免密代登客户台
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => {
-                      toggleClientStatus(item.id)
-                      toast.success(
-                        item.state === 'disabled'
-                          ? `已恢复「${item.companyShortName}」正常服务`
-                          : `已停用「${item.companyShortName}」全部写接口权限`
-                      )
-                    }}
-                  >
-                    <Power className='size-3.5' />
-                    {item.state === 'disabled' ? '恢复账号服务' : '停用客户账号'}
-                  </DropdownMenuItem>
+                  {c.state === 'disabled' ? (
+                    <DropdownMenuItem
+                      onClick={() => {
+                        enableCustomers([c.id])
+                        appMessage.success(`已恢复「${c.name}」正常服务`)
+                      }}
+                    >
+                      <RotateCcw className='size-3.5' />
+                      恢复客户服务
+                    </DropdownMenuItem>
+                  ) : (
+                    <DropdownMenuItem
+                      variant='destructive'
+                      onClick={() => requestDisable([c.id])}
+                    >
+                      <Ban className='size-3.5' />
+                      停用客户账号
+                    </DropdownMenuItem>
+                  )}
+
+                  {c.paid ? (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <span tabIndex={0} className='block'>
+                          <DropdownMenuItem variant='destructive' disabled>
+                            <Trash2 className='size-3.5' />
+                            删除零流水客户
+                          </DropdownMenuItem>
+                        </span>
+                      </TooltipTrigger>
+                      <TooltipContent side='left'>
+                        财务账本红线：已产生付费或算力流水的客户严禁物理删除，仅允许停用
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    <DropdownMenuItem
+                      variant='destructive'
+                      onClick={() => {
+                        deleteZeroLedgerCustomers([c.id])
+                        appNotify.success(`已清退零流水客户「${c.name}」`)
+                      }}
+                    >
+                      <Trash2 className='size-3.5' />
+                      删除零流水客户
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
@@ -411,19 +547,26 @@ export function Users() {
         enableHiding: false,
       },
     ],
-    [toggleClientStatus]
+    [deleteZeroLedgerCustomers, enableCustomers]
   )
+
+  // Default hide helper filter columns 'industry' and 'ledgerAttr' so table matches Draft 3.6 crisp column set while keeping FacetedFilter working!
+  const effectiveVisibility: ColumnVisibilityState = {
+    industry: false,
+    ledgerAttr: false,
+    ...columnVisibility,
+  }
 
   const table = useTable({
     features: dataTableFeatures,
-    data: clients,
+    data: customers,
     columns,
     state: {
       sorting,
       pagination,
       rowSelection,
       columnFilters,
-      columnVisibility,
+      columnVisibility: effectiveVisibility,
     },
     enableRowSelection: true,
     onPaginationChange,
@@ -443,316 +586,429 @@ export function Users() {
     ensurePageInRange(table.getPageCount())
   }, [table, ensurePageInRange])
 
-  // Summary counts for top clickable filter strip
-  const summaryStats = useMemo(() => {
+  const statusTabsOptions = useMemo(() => {
     const counts = {
-      all: clients.length,
+      all: customers.length,
       active: 0,
       expiring: 0,
       trial: 0,
-      inactive: 0,
+      disabled: 0,
     }
-    for (const c of clients) {
-      if (c.state === 'active') counts.active++
-      else if (c.state === 'expiring') counts.expiring++
-      else if (c.state === 'trial') counts.trial++
-      else counts.inactive++
+    for (const c of customers) {
+      counts[c.state] = (counts[c.state] || 0) + 1
     }
-    return counts
-  }, [clients])
+    return [
+      { value: 'all', label: '全部', count: counts.all },
+      {
+        value: 'active',
+        label: '正常',
+        count: counts.active,
+        dotColor: 'var(--success)',
+      },
+      {
+        value: 'expiring',
+        label: '临期',
+        count: counts.expiring,
+        dotColor: 'var(--warning)',
+      },
+      {
+        value: 'trial',
+        label: '试用',
+        count: counts.trial,
+        dotColor: 'var(--info)',
+      },
+      {
+        value: 'disabled',
+        label: '停用',
+        count: counts.disabled,
+        dotColor: 'var(--g-400)',
+      },
+    ]
+  }, [customers])
 
-  const activeStatusFilter =
-    (table.getColumn('state')?.getFilterValue() as string[] | undefined) ?? []
+  const handleCreateSubmit = (values: CreateCustomerForm) => {
+    createCustomer({
+      name: values.name,
+      username: values.username,
+      industry: values.industry,
+      planCode: values.planCode as PlanCode,
+    })
+    setCreateOpen(false)
+    createForm.reset()
+    appNotify.success('客户开户成功', '已分配初始权益并写入审计日志')
+  }
 
-  const applyQuickStateFilter = (states: ClientState[] | undefined) => {
-    table.getColumn('state')?.setFilterValue(states)
+  const handleConfirmDisable = () => {
+    if (disableReason.trim().length < 2) {
+      setDisableError(true)
+      return
+    }
+    disableCustomers(disableIds, disableReason.trim())
+    table.resetRowSelection()
+    appNotify.success(`已停用 ${disableIds.length} 家客户账号`)
+    setDisableIds([])
   }
 
   return (
     <>
       <TopBar section='核心工作台' title='终端客户管理' />
 
-      <Main className='flex flex-1 flex-col gap-5'>
-        {/* 标题与主行动点 */}
-        <div className='flex flex-wrap items-end justify-between gap-3'>
-          <div>
-            <h1 className='text-lg font-semibold tracking-tight'>
-              终端客户与订阅治理
-            </h1>
-            <p className='text-xs text-muted-foreground'>
-              统一管控企业客户账号、套餐周期、14 大自媒体平台绑定上限与算力手工调账。
-            </p>
-          </div>
-          <div className='flex items-center gap-2'>
-            <Button
-              variant='outline'
-              size='sm'
-              className='h-8 text-xs'
-              onClick={() =>
-                toast.success(`已导出当前 ${clients.length} 家企业客户台账 CSV`)
-              }
-            >
-              <Download className='me-1.5 size-3.5' />
-              导出台账
-            </Button>
-            <Button
-              size='sm'
-              className='h-8 text-xs'
-              onClick={() => {
-                setSheetMode('create')
-                setSheetOpen(true)
-              }}
-            >
-              <Plus className='me-1.5 size-3.5' />
-              新建客户开户
-            </Button>
-          </div>
-        </div>
-
-        {/* 5 态可点击墨黑统计筛选条 */}
-        <div className='grid grid-cols-2 gap-2.5 sm:grid-cols-5'>
-          {[
+      <Main className='has-[div[role="toolbar"]]:pb-20'>
+        {/* 独立白卡 1：检索筛选与状态计数快筛卡 */}
+        <DataTableFilterCard
+          table={table}
+          searchKey='name'
+          searchPlaceholder='搜索企业、编号、@账号...'
+          filters={[
             {
-              key: 'all',
-              label: '全部客户总数',
-              count: summaryStats.all,
-              dot: 'bg-foreground',
-              active: activeStatusFilter.length === 0,
-              onClick: () => applyQuickStateFilter(undefined),
+              columnId: 'planCode',
+              title: '套餐',
+              options: PLAN_CATALOG.map((p) => ({
+                label: p.name,
+                value: p.code,
+              })),
             },
             {
-              key: 'active',
-              label: '正式服务中',
-              count: summaryStats.active,
-              dot: 'bg-emerald-500',
-              active:
-                activeStatusFilter.length === 1 &&
-                activeStatusFilter[0] === 'active',
-              onClick: () => applyQuickStateFilter(['active']),
+              columnId: 'industry',
+              title: '行业',
+              options: CUSTOMER_INDUSTRIES.map((ind) => ({
+                label: ind,
+                value: ind,
+              })),
             },
             {
-              key: 'expiring',
-              label: '7 日内临期预警',
-              count: summaryStats.expiring,
-              dot: 'bg-amber-500',
-              active:
-                activeStatusFilter.length === 1 &&
-                activeStatusFilter[0] === 'expiring',
-              onClick: () => applyQuickStateFilter(['expiring']),
+              columnId: 'ledgerAttr',
+              title: '账本',
+              options: [
+                { label: '有流水（受保护）', value: 'paid' },
+                { label: '零流水（可清退）', value: 'zero' },
+              ],
             },
-            {
-              key: 'trial',
-              label: '试用体验转化中',
-              count: summaryStats.trial,
-              dot: 'bg-sky-500',
-              active:
-                activeStatusFilter.length === 1 &&
-                activeStatusFilter[0] === 'trial',
-              onClick: () => applyQuickStateFilter(['trial']),
-            },
-            {
-              key: 'inactive',
-              label: '已到期 / 停用',
-              count: summaryStats.inactive,
-              dot: 'bg-rose-500',
-              active:
-                activeStatusFilter.includes('expired') &&
-                activeStatusFilter.includes('disabled'),
-              onClick: () => applyQuickStateFilter(['expired', 'disabled']),
-            },
-          ].map((item) => (
-            <button
-              key={item.key}
-              type='button'
-              onClick={item.onClick}
-              className={cn(
-                'flex flex-col items-start rounded-lg border px-3.5 py-2.5 text-start transition-colors',
-                item.active
-                  ? 'border-foreground bg-muted/40'
-                  : 'border-border/80 bg-card hover:bg-muted/20'
-              )}
-            >
-              <div className='flex items-center gap-1.5 text-[11px] text-muted-foreground'>
-                <span className={cn('size-1.5 rounded-full', item.dot)} />
-                <span>{item.label}</span>
-              </div>
-              <div className='mt-1 font-mono text-xl font-semibold tracking-tight text-foreground tabular-nums'>
-                {item.count}
-              </div>
-            </button>
-          ))}
-        </div>
+          ]}
+          statusTabs={{
+            columnId: 'state',
+            allValue: 'all',
+            options: statusTabsOptions,
+          }}
+        />
 
-        {/* 高密表格区 */}
-        <div className='flex flex-1 flex-col gap-3.5 has-[div[role="toolbar"]]:mb-16'>
-          <DataTableToolbar
-            table={table}
-            searchKey='companyName'
-            searchPlaceholder='搜索企业名称、@账号、手机号或行业...'
-            filters={[
-              {
-                columnId: 'state',
-                title: '服务状态',
-                options: [
-                  { label: '正常服务', value: 'active' },
-                  { label: '7日临期', value: 'expiring' },
-                  { label: '试用体验', value: 'trial' },
-                  { label: '到期锁定', value: 'expired' },
-                  { label: '手工停用', value: 'disabled' },
-                ],
-              },
-              {
-                columnId: 'planCode',
-                title: '订阅套餐',
-                options: PLAN_CATALOG.map((p) => ({
-                  label: p.name,
-                  value: p.code,
-                })),
-              },
-            ]}
-          />
-
-          <div className='overflow-hidden rounded-lg border border-border/80 bg-card'>
-            <Table>
-              <TableHeader>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <TableRow
-                    key={headerGroup.id}
-                    className='bg-muted/30 hover:bg-muted/30'
-                  >
-                    {headerGroup.headers.map((header) => (
-                      <TableHead
-                        key={header.id}
-                        colSpan={header.colSpan}
-                        className={cn(
-                          'h-9',
-                          header.column.columnDef.meta?.className,
-                          header.column.columnDef.meta?.thClassName
-                        )}
-                      >
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(
-                              header.column.columnDef.header,
-                              header.getContext()
-                            )}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableHeader>
-              <TableBody>
-                {table.getRowModel().rows?.length ? (
-                  table.getRowModel().rows.map((row) => (
-                    <TableRow
-                      key={row.id}
-                      data-state={row.getIsSelected() && 'selected'}
-                      className='h-12'
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <TableCell
-                          key={cell.id}
-                          className={cn(
-                            'py-2',
-                            cell.column.columnDef.meta?.className,
-                            cell.column.columnDef.meta?.tdClassName
-                          )}
-                        >
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext()
-                          )}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell
-                      colSpan={columns.length}
-                      className='h-28 text-center text-xs text-muted-foreground'
-                    >
-                      当前筛选条件下暂无匹配的企业客户记录
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-
-          <DataTablePagination table={table} />
-        </div>
-
-        {/* 底部批量操作栏 */}
-        <DataTableBulkActions table={table} entityName='企业客户'>
-          <Button
-            variant='outline'
-            size='sm'
-            className='h-7 text-xs'
-            onClick={() => {
-              const rows = table.getFilteredSelectedRowModel().rows
-              for (const r of rows) {
-                if (r.original.state !== 'disabled') {
-                  toggleClientStatus(r.original.id)
+        {/* 独立白卡 2：主动作、数据表与分页一体工作台卡 */}
+        <DataTablePanel
+          table={table}
+          entityLabel='家企业客户'
+          showStateSwitcher
+          errorTitle='客户台账加载失败'
+          emptyTitle='当前筛选条件下暂无客户'
+          emptyDescription='可尝试调整状态、套餐筛选或清空搜索关键词'
+          columnLabels={{
+            planCode: '订阅套餐',
+            state: '服务状态',
+            industry: '所属行业',
+            ledgerAttr: '账本属性',
+            resources: '站点 / 自媒体号',
+            credits: '可用算力 (点)',
+            expire: '到期日期',
+            active: '最近活跃',
+          }}
+          actions={
+            <>
+              <Button
+                type='button'
+                size='sm'
+                onClick={() => setCreateOpen(true)}
+              >
+                <Plus className='size-3.5' />
+                新建客户
+              </Button>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={() =>
+                  exportCustomersCsv(
+                    table.getFilteredRowModel().rows.map((r) => r.original),
+                    '当前筛选的'
+                  )
                 }
-              }
-              table.resetRowSelection()
-              toast.success(`已批量停用 ${rows.length} 家选中客户账号`)
-            }}
+              >
+                <Download className='size-3.5' />
+                导出
+              </Button>
+            </>
+          }
+        />
+
+        {/* 底部居中悬浮批量栏 */}
+        <DataTableBulkActions table={table} entityName='家客户'>
+          <Button
+            type='button'
+            variant='outline'
+            size='xs'
+            onClick={() =>
+              requestDisable(
+                table.getFilteredSelectedRowModel().rows.map((r) => r.original.id)
+              )
+            }
           >
-            <Power className='me-1 size-3.5' />
+            <Ban className='size-3.5' />
             批量停用
           </Button>
           <Button
-            variant='destructive'
-            size='sm'
-            className='h-7 text-xs'
+            type='button'
+            variant='danger-soft'
+            size='xs'
             onClick={() => {
-              const rows = table.getFilteredSelectedRowModel().rows
-              const protectedClients = rows.filter(
-                (r) => r.original.creditsConsumed > 0
-              )
-              const deletableIds = rows
-                .filter((r) => r.original.creditsConsumed === 0)
-                .map((r) => r.original.id)
-
-              if (deletableIds.length > 0) {
-                deleteClients(deletableIds)
-              }
+              const ids = table
+                .getFilteredSelectedRowModel()
+                .rows.map((r) => r.original.id)
+              const { guardedCount, removedCount } =
+                deleteZeroLedgerCustomers(ids)
               table.resetRowSelection()
-
-              if (protectedClients.length > 0) {
-                toast.warning(
-                  `财务账本红线拦截：${protectedClients.length} 家产生过算力流水的客户仅允许停用，禁止物理删除${
-                    deletableIds.length > 0
-                      ? `（其余 ${deletableIds.length} 家纯新号已清理）`
+              if (guardedCount > 0) {
+                appNotify.error(
+                  `财务账本红线拦截 ${guardedCount} 家客户`,
+                  `产生过流水的客户禁止物理删除${
+                    removedCount > 0
+                      ? `（其余 ${removedCount} 家零流水新号已清退）`
                       : ''
                   }`
                 )
               } else {
-                toast.success(`已清退 ${deletableIds.length} 家零流水测试客户`)
+                appNotify.success(
+                  `已批量清退 ${removedCount} 家零流水测试客户`
+                )
               }
             }}
           >
-            <Trash2 className='me-1 size-3.5' />
+            <Trash2 className='size-3.5' />
             清退零流水号
+          </Button>
+          <Button
+            type='button'
+            variant='outline'
+            size='xs'
+            onClick={() =>
+              exportCustomersCsv(
+                table.getFilteredSelectedRowModel().rows.map((r) => r.original),
+                '所选'
+              )
+            }
+          >
+            <Download className='size-3.5' />
+            导出所选
           </Button>
         </DataTableBulkActions>
       </Main>
 
+      {/* 5-Tab 客户治理抽屉 */}
       <ClientGovernanceSheet
-        mode={sheetMode}
-        client={activeClient}
+        customer={activeCustomer}
         defaultTab={sheetTab}
         open={sheetOpen}
         onOpenChange={setSheetOpen}
+        onOpenCredit={(c) => openCredit(c)}
+        onRequestDisable={(id) => requestDisable([id])}
+        onRequestDeleteZero={(c) => {
+          deleteZeroLedgerCustomers([c.id])
+          setSheetOpen(false)
+          appNotify.success(`已清退零流水客户「${c.name}」`)
+        }}
       />
 
+      {/* 算力账本调账弹窗 */}
       <CreditsAdjustDialog
-        client={creditClient}
-        open={creditDialogOpen}
-        onOpenChange={setCreditDialogOpen}
+        customer={creditCustomer}
+        open={creditOpen}
+        onOpenChange={setCreditOpen}
       />
+
+      {/* 新建客户开户弹窗（680px md） */}
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent size='md'>
+          <DialogHeader>
+            <DialogTitle>新建企业客户开户</DialogTitle>
+            <DialogDescription>
+              创建企业租户主账号并同步下发初始订阅套餐与站点/自媒体配额。
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            onSubmit={createForm.handleSubmit(handleCreateSubmit)}
+            className='space-y-4 pt-1'
+            noValidate
+          >
+            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-start sm:gap-3'>
+              <Label
+                htmlFor='nc-name'
+                className='pt-2 text-[13px] font-normal text-[var(--foreground-secondary)]'
+              >
+                企业全称 <span className='text-[var(--danger-fg)]'>*</span>
+              </Label>
+              <div>
+                <Input
+                  id='nc-name'
+                  placeholder='请输入营业执照主体名称'
+                  aria-invalid={!!createForm.formState.errors.name}
+                  {...createForm.register('name')}
+                />
+                {createForm.formState.errors.name && (
+                  <p className='mt-1 text-xs text-[var(--danger-fg)]'>
+                    {createForm.formState.errors.name.message}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-start sm:gap-3'>
+              <Label
+                htmlFor='nc-acc'
+                className='pt-2 text-[13px] font-normal text-[var(--foreground-secondary)]'
+              >
+                主登录账号 <span className='text-[var(--danger-fg)]'>*</span>
+              </Label>
+              <div>
+                <Input
+                  id='nc-acc'
+                  placeholder='手机号或企业邮箱'
+                  aria-invalid={!!createForm.formState.errors.username}
+                  {...createForm.register('username')}
+                />
+                {createForm.formState.errors.username && (
+                  <p className='mt-1 text-xs text-[var(--danger-fg)]'>
+                    {createForm.formState.errors.username.message}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center sm:gap-3'>
+              <Label className='text-[13px] font-normal text-[var(--foreground-secondary)]'>
+                所属行业
+              </Label>
+              <Controller
+                control={createForm.control}
+                name='industry'
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger className='w-full'>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CUSTOMER_INDUSTRIES.map((ind) => (
+                        <SelectItem key={ind} value={ind}>
+                          {ind}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </div>
+
+            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-center sm:gap-3'>
+              <Label className='text-[13px] font-normal text-[var(--foreground-secondary)]'>
+                初始套餐
+              </Label>
+              <Controller
+                control={createForm.control}
+                name='planCode'
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger className='w-full'>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PLAN_CATALOG.map((p) => (
+                        <SelectItem key={p.code} value={p.code}>
+                          {p.name}（{p.siteLimit} 站点 / {p.mediaLimit} 自媒体号）
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </div>
+
+            <DialogFooter className='border-t border-[var(--row-border)] pt-3.5'>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={() => setCreateOpen(false)}
+              >
+                取消
+              </Button>
+              <Button type='submit' size='sm'>
+                确认开户
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* 停用客户二次确认弹窗 */}
+      <Dialog
+        open={disableIds.length > 0}
+        onOpenChange={(open) => !open && setDisableIds([])}
+      >
+        <DialogContent size='sm'>
+          <DialogHeader>
+            <DialogTitle>
+              {disableIds.length > 1
+                ? `批量停用 ${disableIds.length} 家客户账号？`
+                : '确认停用该客户账号？'}
+            </DialogTitle>
+            <DialogDescription>
+              停用后立即阻断客户端写路由门禁与定时发布任务；历史算力账本完整保留，可随时恢复正常服务。
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className='grid grid-cols-1 gap-2 pt-1 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-start sm:gap-3'>
+            <Label
+              htmlFor='dis-reason'
+              className='pt-2 text-[13px] font-normal text-[var(--foreground-secondary)]'
+            >
+              停用原因 <span className='text-[var(--danger-fg)]'>*</span>
+            </Label>
+            <div>
+              <Textarea
+                id='dis-reason'
+                value={disableReason}
+                aria-invalid={disableError}
+                onChange={(e) => {
+                  setDisableReason(e.target.value)
+                  if (e.target.value.trim().length >= 2) setDisableError(false)
+                }}
+                placeholder='必填，将记入操作审计日志'
+              />
+              {disableError && (
+                <p className='mt-1 text-xs text-[var(--danger-fg)]'>
+                  请填写不少于 2 个字的停用审计原因
+                </p>
+              )}
+            </div>
+          </div>
+
+          <DialogFooter className='border-t border-[var(--row-border)] pt-3.5'>
+            <Button
+              type='button'
+              variant='outline'
+              size='sm'
+              onClick={() => setDisableIds([])}
+            >
+              取消
+            </Button>
+            <Button
+              type='button'
+              variant='destructive'
+              size='sm'
+              onClick={handleConfirmDisable}
+            >
+              确认停用
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

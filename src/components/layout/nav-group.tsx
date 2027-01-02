@@ -1,186 +1,109 @@
-import { type ReactNode, useState } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
-import { ChevronRight } from 'lucide-react'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
+import { Badge } from '@/components/ui/badge'
 import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   useSidebar,
 } from '@/components/ui/sidebar'
-import { Badge } from '../ui/badge'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '../ui/dropdown-menu'
-import {
-  type NavCollapsible,
-  type NavItem,
-  type NavLink,
-  type NavGroup as NavGroupProps,
-} from './types'
+import { useMockStore } from '@/mocks/mock-db'
+import { type NavGroup as NavGroupProps, type NavItem, type NavLink } from './types'
 
 export function NavGroup({ title, items }: NavGroupProps) {
-  const { state, isMobile } = useSidebar()
   const href = useLocation({
-    select: (location) => location.pathname + location.searchStr,
+    select: (location) => location.pathname,
   })
+  const pendingApprovals = useMockStore(
+    (s) => s.approvals.filter((a) => a.status === 'pending').length
+  )
+
   return (
     <SidebarGroup>
       <SidebarGroupLabel>{title}</SidebarGroupLabel>
       <SidebarMenu>
         {items.map((item) => {
-          const key = `${item.title}-${item.url}`
-
-          if (!item.items)
-            return <SidebarMenuLink key={key} item={item} href={href} />
-
-          if (state === 'collapsed' && !isMobile)
-            return (
-              <SidebarMenuCollapsedDropdown key={key} item={item} href={href} />
-            )
-
-          return <SidebarMenuCollapsible key={key} item={item} href={href} />
+          if (item.items) {
+            return item.items.map((sub) => (
+              <SidebarMenuLink
+                key={`${sub.title}-${sub.url}`}
+                item={sub}
+                href={href}
+                pendingApprovals={pendingApprovals}
+              />
+            ))
+          }
+          return (
+            <SidebarMenuLink
+              key={`${item.title}-${item.url}`}
+              item={item}
+              href={href}
+              pendingApprovals={pendingApprovals}
+            />
+          )
         })}
       </SidebarMenu>
     </SidebarGroup>
   )
 }
 
-function NavBadge({ children }: { children: ReactNode }) {
-  return <Badge className='rounded-full px-1 py-0 text-xs'>{children}</Badge>
-}
-
-function SidebarMenuLink({ item, href }: { item: NavLink; href: string }) {
+function SidebarMenuLink({
+  item,
+  href,
+  pendingApprovals,
+}: {
+  item: NavLink
+  href: string
+  pendingApprovals: number
+}) {
   const { setOpenMobile } = useSidebar()
+  const isActive = checkIsActive(href, item)
+  const badgeText =
+    item.url === '/approvals'
+      ? pendingApprovals > 0
+        ? String(pendingApprovals)
+        : undefined
+      : item.badge
+
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         asChild
-        isActive={checkIsActive(href, item)}
+        isActive={isActive}
         tooltip={item.title}
       >
-        <Link to={item.url} onClick={() => setOpenMobile(false)}>
+        <Link
+          to={item.url}
+          aria-current={isActive ? 'page' : undefined}
+          onClick={() => setOpenMobile(false)}
+        >
           {item.icon && <item.icon />}
-          <span>{item.title}</span>
-          {item.badge && <NavBadge>{item.badge}</NavBadge>}
+          <span className='gf-nav-label flex-1 truncate'>{item.title}</span>
+          {badgeText && (
+            <Badge
+              variant='count-danger'
+              className='ms-auto group-data-[collapsible=icon]:hidden'
+            >
+              {badgeText}
+            </Badge>
+          )}
         </Link>
       </SidebarMenuButton>
     </SidebarMenuItem>
   )
 }
 
-function SidebarMenuCollapsible({
-  item,
-  href,
-}: {
-  item: NavCollapsible
-  href: string
-}) {
-  const { setOpenMobile } = useSidebar()
-  const isActive = checkIsActive(href, item)
-  const [open, setOpen] = useState(isActive)
-  return (
-    <Collapsible
-      asChild
-      open={open}
-      onOpenChange={setOpen}
-      className='group/collapsible'
-    >
-      <SidebarMenuItem>
-        <CollapsibleTrigger asChild>
-          <SidebarMenuButton tooltip={item.title} isActive={isActive && !open}>
-            {item.icon && <item.icon />}
-            <span>{item.title}</span>
-            {item.badge && <NavBadge>{item.badge}</NavBadge>}
-            <ChevronRight className='ms-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90 rtl:rotate-180' />
-          </SidebarMenuButton>
-        </CollapsibleTrigger>
-        <CollapsibleContent className='CollapsibleContent'>
-          <SidebarMenuSub>
-            {item.items.map((subItem) => (
-              <SidebarMenuSubItem key={subItem.title}>
-                <SidebarMenuSubButton
-                  asChild
-                  isActive={checkIsActive(href, subItem)}
-                >
-                  <Link to={subItem.url} onClick={() => setOpenMobile(false)}>
-                    {subItem.icon && <subItem.icon />}
-                    <span>{subItem.title}</span>
-                    {subItem.badge && <NavBadge>{subItem.badge}</NavBadge>}
-                  </Link>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
-            ))}
-          </SidebarMenuSub>
-        </CollapsibleContent>
-      </SidebarMenuItem>
-    </Collapsible>
-  )
-}
-
-function SidebarMenuCollapsedDropdown({
-  item,
-  href,
-}: {
-  item: NavCollapsible
-  href: string
-}) {
-  return (
-    <SidebarMenuItem>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <SidebarMenuButton
-            tooltip={item.title}
-            isActive={checkIsActive(href, item)}
-          >
-            {item.icon && <item.icon />}
-            <span>{item.title}</span>
-            {item.badge && <NavBadge>{item.badge}</NavBadge>}
-            <ChevronRight className='ms-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90' />
-          </SidebarMenuButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side='right' align='start' sideOffset={4}>
-          <DropdownMenuLabel>
-            {item.title} {item.badge ? `(${item.badge})` : ''}
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          {item.items.map((sub) => (
-            <DropdownMenuItem key={`${sub.title}-${sub.url}`} asChild>
-              <Link
-                to={sub.url}
-                className={`${checkIsActive(href, sub) ? 'bg-secondary' : ''}`}
-              >
-                {sub.icon && <sub.icon />}
-                <span className='max-w-52 text-wrap'>{sub.title}</span>
-                {sub.badge && (
-                  <span className='ms-auto text-xs'>{sub.badge}</span>
-                )}
-              </Link>
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </SidebarMenuItem>
-  )
-}
-
-function checkIsActive(href: string, item: NavItem) {
-  const pathname = href.split('?')[0]
-  const isMatch = (url: NavLink['url']) => url === href || url === pathname
-  if (item.items) return item.items.some((subItem) => isMatch(subItem.url))
-  return isMatch(item.url)
+function checkIsActive(pathname: string, item: NavItem) {
+  const clean = pathname.replace(/\/+$/, '') || '/'
+  if (item.items) {
+    return item.items.some(
+      (s) => ((s.url as string | undefined)?.replace(/\/+$/, '') || '/') === clean
+    )
+  }
+  const target = (item.url as string).replace(/\/+$/, '') || '/'
+  if (target === '/module/settings' && clean.startsWith('/settings')) {
+    return true
+  }
+  return clean === target
 }

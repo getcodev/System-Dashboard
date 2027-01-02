@@ -1,33 +1,42 @@
 import * as React from 'react'
-import { Slot } from 'radix-ui'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from 'cn'
+import { Loader2 } from 'lucide-react'
+import { Slot } from 'radix-ui'
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-150 outline-none active:not-disabled:scale-[0.98] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-[var(--ring)] disabled:pointer-events-none disabled:opacity-48 aria-invalid:border-[var(--danger)] [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground hover:bg-primary/90',
-        destructive:
-          'bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40',
+        default:
+          'border border-transparent bg-primary font-medium text-primary-foreground hover:bg-[var(--primary-hover)] hover:shadow-[0_3px_10px_-2px_color-mix(in_srgb,var(--primary)_42%,transparent)] active:bg-[var(--primary-active)]',
         outline:
-          'border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
+          'border border-[var(--surface-border)] bg-[var(--surface)] font-normal text-[var(--foreground-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-foreground',
         secondary:
-          'bg-secondary text-secondary-foreground hover:bg-secondary/80',
+          'border border-[var(--surface-border)] bg-[var(--surface-muted)] font-normal text-[var(--foreground-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] hover:text-foreground',
+        soft: 'border border-[var(--primary-light-8)] bg-[var(--primary-subtle)] font-normal text-primary hover:bg-primary hover:text-primary-foreground',
+        'danger-soft':
+          'border border-[var(--danger-border)] bg-[var(--danger-bg)] font-normal text-[var(--danger-fg)] hover:opacity-90',
+        destructive:
+          'border border-transparent bg-[var(--danger)] font-medium text-white hover:brightness-95',
         ghost:
-          'hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50',
-        link: 'text-primary underline-offset-4 hover:underline',
+          'border border-transparent font-normal text-[var(--foreground-secondary)] hover:bg-[var(--surface-hover)] hover:text-foreground',
+        link: 'h-auto border-0 p-0 font-normal text-primary underline-offset-4 hover:underline active:scale-100',
       },
       size: {
-        default: 'h-9 px-4 py-2 has-[>svg]:px-3',
-        xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: 'h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5',
-        lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
-        icon: 'size-9',
-        'icon-xs': "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",
-        'icon-sm': 'size-8',
-        'icon-lg': 'size-10',
+        xs: "h-7 gap-1 rounded-[6px] px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3.5",
+        sm: "h-8 gap-1.5 rounded-[6px] px-3 text-[13px] [&_svg:not([class*='size-'])]:size-3.5",
+        default:
+          "h-9 gap-1.5 rounded-[8px] px-3.5 text-sm [&_svg:not([class*='size-'])]:size-4",
+        lg: "h-10 gap-2 rounded-[8px] px-4 text-sm [&_svg:not([class*='size-'])]:size-4",
+        'icon-xs':
+          "size-7 rounded-[6px] p-0 [&_svg:not([class*='size-'])]:size-3.5",
+        'icon-sm':
+          "size-8 rounded-[8px] p-0 [&_svg:not([class*='size-'])]:size-4",
+        icon: "size-9 rounded-[8px] p-0 [&_svg:not([class*='size-'])]:size-4",
+        'icon-lg':
+          "size-10 rounded-[8px] p-0 [&_svg:not([class*='size-'])]:size-4",
       },
     },
     defaultVariants: {
@@ -37,26 +46,51 @@ const buttonVariants = cva(
   }
 )
 
+export type ButtonProps = React.ComponentProps<'button'> &
+  VariantProps<typeof buttonVariants> & {
+    asChild?: boolean
+    loading?: boolean
+  }
+
 function Button({
   className,
   variant = 'default',
   size = 'default',
   asChild = false,
+  loading = false,
+  disabled,
+  children,
   ...props
-}: React.ComponentProps<'button'> &
-  VariantProps<typeof buttonVariants> & {
-    asChild?: boolean
-  }) {
+}: ButtonProps) {
   const Comp = asChild ? Slot.Root : 'button'
 
+  if (asChild) {
+    return (
+      <Comp
+        data-slot='button'
+        data-variant={variant}
+        data-size={size}
+        className={cn(buttonVariants({ variant, size, className }))}
+        {...props}
+      >
+        {children}
+      </Comp>
+    )
+  }
+
   return (
-    <Comp
+    <button
       data-slot='button'
       data-variant={variant}
       data-size={size}
+      data-loading={loading ? 'true' : undefined}
+      disabled={disabled || loading}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
-    />
+    >
+      {loading && <Loader2 className='size-3.5 animate-spin' />}
+      {children}
+    </button>
   )
 }
 

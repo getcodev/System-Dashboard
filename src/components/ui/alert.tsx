@@ -3,24 +3,34 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from 'cn'
 
 const alertVariants = cva(
-  'relative grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-lg border px-4 py-3 text-sm has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-[>svg]:gap-x-3 [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current',
+  'relative flex w-full items-start gap-3 rounded-[8px] border px-4 py-3 text-[13px] leading-[20px] text-foreground [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0',
   {
     variants: {
       variant: {
-        default: 'bg-card text-card-foreground',
+        default:
+          'border-[var(--info-border)] bg-[var(--info-bg)] [&>svg]:text-[var(--info-fg)]',
+        info: 'border-[var(--info-border)] bg-[var(--info-bg)] [&>svg]:text-[var(--info-fg)]',
+        success:
+          'border-[var(--success-border)] bg-[var(--success-bg)] [&>svg]:text-[var(--success-fg)]',
+        warning:
+          'border-[var(--warning-border)] bg-[var(--warning-bg)] [&>svg]:text-[var(--warning-fg)]',
+        danger:
+          'border-[var(--danger-border)] bg-[var(--danger-bg)] [&>svg]:text-[var(--danger-fg)]',
         destructive:
-          'bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 [&>svg]:text-current',
+          'border-[var(--danger-border)] bg-[var(--danger-bg)] [&>svg]:text-[var(--danger-fg)]',
+        primary:
+          'border-[var(--primary-light-8)] bg-[var(--primary-subtle)] [&>svg]:text-primary',
       },
     },
     defaultVariants: {
-      variant: 'default',
+      variant: 'info',
     },
   }
 )
 
 function Alert({
   className,
-  variant,
+  variant = 'info',
   ...props
 }: React.ComponentProps<'div'> & VariantProps<typeof alertVariants>) {
   return (
@@ -38,7 +48,7 @@ function AlertTitle({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot='alert-title'
       className={cn(
-        'col-start-2 line-clamp-1 min-h-4 font-medium tracking-tight',
+        'text-[13px] leading-[20px] font-medium text-[var(--foreground-strong)]',
         className
       )}
       {...props}
@@ -54,7 +64,7 @@ function AlertDescription({
     <div
       data-slot='alert-description'
       className={cn(
-        'col-start-2 grid justify-items-start gap-1 text-sm text-muted-foreground [&_p]:leading-relaxed',
+        'mt-0.5 text-[13px] leading-[20px] text-[var(--foreground-secondary)]',
         className
       )}
       {...props}

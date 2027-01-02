@@ -50,7 +50,7 @@ export function BarList({
               )}
             </div>
             <div className='relative z-10 flex shrink-0 items-center gap-2 pl-3 tabular-nums'>
-              <span className='font-semibold text-foreground'>
+              <span className='font-medium text-foreground'>
                 {item.formattedValue ??
                   `${item.value.toLocaleString('zh-CN')}${valueSuffix}`}
               </span>

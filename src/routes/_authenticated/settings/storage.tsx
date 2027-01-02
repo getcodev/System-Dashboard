@@ -65,7 +65,7 @@ function StorageSettingsPage() {
                     : 'border-border/80 hover:bg-muted/20'
                 )}
               >
-                <div className='flex items-center gap-1.5 text-xs font-semibold'>
+                <div className='flex items-center gap-1.5 text-xs font-medium'>
                   <Cloud className='size-3.5' />
                   <span>{p.name}</span>
                 </div>

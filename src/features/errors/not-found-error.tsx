@@ -7,10 +7,10 @@ export function NotFoundError() {
   return (
     <div className='h-svh'>
       <div className='m-auto flex h-full w-full flex-col items-center justify-center gap-2 px-4'>
-        <h1 className='font-mono text-6xl leading-tight font-semibold tracking-tight'>
+        <h1 className='font-mono text-6xl leading-tight font-medium tracking-tight'>
           404
         </h1>
-        <span className='text-sm font-semibold'>访问的管理页面不存在</span>
+        <span className='text-sm font-medium'>访问的管理页面不存在</span>
         <p className='text-center text-xs text-muted-foreground'>
           该路由地址可能已变更或下线，请返回经营总览或通过顶部 ⌘K 搜索目标模块。
         </p>

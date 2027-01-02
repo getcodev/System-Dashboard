@@ -1,742 +1,655 @@
 import { useEffect, useState } from 'react'
-import { Check, ShieldAlert } from 'lucide-react'
-import { toast } from 'sonner'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
-import { Switch } from '@/components/ui/switch'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Ban, Coins, Edit3, Lock } from 'lucide-react'
+import { appMessage } from '@/lib/feedback'
 import { cn } from '@/lib/utils'
 import {
-  type MockClient,
+  type ClientState,
+  type MockCustomer,
   PLAN_CATALOG,
   type PlanCode,
   useMockStore,
 } from '@/mocks/mock-db'
 import { SELF_MEDIA_PLATFORMS } from '@/mocks/platforms'
+import { Badge, StatusBadge, type StatusTone } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import {
+  Sheet,
+  SheetContent,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+
+const STATE_META: Record<ClientState, { label: string; tone: StatusTone }> = {
+  active: { label: '正常服务', tone: 'success' },
+  expiring: { label: '7日临期', tone: 'warning' },
+  trial: { label: '试用体验', tone: 'info' },
+  disabled: { label: '已停用', tone: 'neutral' },
+}
 
 export function ClientGovernanceSheet({
-  mode,
-  client,
-  defaultTab = 'profile',
+  customer,
+  defaultTab = 'overview',
   open,
   onOpenChange,
+  onOpenCredit,
+  onRequestDisable,
+  onRequestDeleteZero,
 }: {
-  mode: 'create' | 'edit'
-  client: MockClient | null
+  customer: MockCustomer | null
   defaultTab?: string
   open: boolean
   onOpenChange: (open: boolean) => void
+  onOpenCredit: (customer: MockCustomer) => void
+  onRequestDisable: (id: string) => void
+  onRequestDeleteZero: (customer: MockCustomer) => void
 }) {
-  const createClient = useMockStore((s) => s.createClient)
-  const updateClientProfile = useMockStore((s) => s.updateClientProfile)
-  const renewClientPlan = useMockStore((s) => s.renewClientPlan)
-  const updateClientPlatformLimits = useMockStore(
-    (s) => s.updateClientPlatformLimits
+  const applyCustomerPlan = useMockStore((s) => s.applyCustomerPlan)
+  const renewCustomerYear = useMockStore((s) => s.renewCustomerYear)
+  const updateCustomerPlatformLimits = useMockStore(
+    (s) => s.updateCustomerPlatformLimits
   )
 
   const [activeTab, setActiveTab] = useState(defaultTab)
-
-  // Profile / Create state
-  const [username, setUsername] = useState('')
-  const [companyName, setCompanyName] = useState('')
-  const [companyShortName, setCompanyShortName] = useState('')
-  const [contactName, setContactName] = useState('')
-  const [phone, setPhone] = useState('')
-  const [industry, setIndustry] = useState('工业制造')
-  const [website, setWebsite] = useState('')
-  const [address, setAddress] = useState('')
-  const [selectedPlan, setSelectedPlan] = useState<PlanCode>('pro')
-  const [renewReason, setRenewReason] = useState('年度商业合同正式签约开通')
-
-  // Entitlement overrides
-  const [websiteLimit, setWebsiteLimit] = useState<string>('10')
-  const [dailyQuota, setDailyQuota] = useState<string>('500')
-  const [allowWebPublish, setAllowWebPublish] = useState(true)
-  const [allowDesktopPublish, setAllowDesktopPublish] = useState(true)
-  const [allowCustomModel, setAllowCustomModel] = useState(true)
-  const [allowCustomStorage, setAllowCustomStorage] = useState(false)
-
-  // 14 Self-media platform limits
+  const [pickedPlan, setPickedPlan] = useState<PlanCode>('pro')
   const [platformLimits, setPlatformLimits] = useState<Record<string, number>>(
     {}
   )
 
   useEffect(() => {
-    setActiveTab(defaultTab)
-  }, [defaultTab, open])
-
-  useEffect(() => {
-    if (!open) return
-    if (mode === 'create') {
-      setUsername('')
-      setCompanyName('')
-      setCompanyShortName('')
-      setContactName('')
-      setPhone('')
-      setIndustry('工业制造')
-      setWebsite('')
-      setAddress('')
-      setSelectedPlan('pro')
-      return
+    if (open && customer) {
+      setActiveTab(defaultTab)
+      setPickedPlan(customer.planCode)
+      setPlatformLimits({ ...customer.platformLimits })
     }
-    if (client) {
-      setUsername(client.username)
-      setCompanyName(client.companyName)
-      setCompanyShortName(client.companyShortName)
-      setContactName(client.contactName)
-      setPhone(client.phone)
-      setIndustry(client.industry)
-      setWebsite(client.website)
-      setAddress(client.address)
-      setSelectedPlan(client.planCode)
-      setRenewReason('年度续约延长服务周期 12 个月')
-      setWebsiteLimit(String(client.websiteLimit))
-      setDailyQuota(
-        client.dailyPublishQuota === null ? '' : String(client.dailyPublishQuota)
-      )
-      setAllowWebPublish(client.allowWebPublish)
-      setAllowDesktopPublish(client.allowDesktopPublish)
-      setAllowCustomModel(client.allowCustomModel)
-      setAllowCustomStorage(client.allowCustomStorage)
-      setPlatformLimits({ ...client.platformLimits })
-    }
-  }, [open, mode, client])
+  }, [open, defaultTab, customer])
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!username.trim() || !companyName.trim()) {
-      toast.warning('请填写客户登录账号与企业全称')
-      return
-    }
-    createClient({
-      username: username.trim(),
-      companyName: companyName.trim(),
-      companyShortName:
-        companyShortName.trim() || companyName.trim().slice(0, 4),
-      contactName: contactName.trim() || '未填写',
-      phone: phone.trim() || '—',
-      industry: industry.trim() || '通用企业',
-      website: website.trim(),
-      address: address.trim(),
-      planCode: selectedPlan,
-    })
-    toast.success(`客户「${companyName.trim()}」已开户并实时下发套餐权益`)
-    onOpenChange(false)
-  }
+  if (!customer) return null
 
-  const handleSaveProfile = (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!client) return
-    updateClientProfile(client.id, {
-      companyName: companyName.trim(),
-      companyShortName: companyShortName.trim(),
-      contactName: contactName.trim(),
-      phone: phone.trim(),
-      industry: industry.trim(),
-      website: website.trim(),
-      address: address.trim(),
-    })
-    toast.success('客户企业资料与 {地址} 占位符数据源已更新')
-  }
-
-  const handleRenewSubmit = () => {
-    if (!client) return
-    if (!renewReason.trim()) {
-      toast.warning('请填写开通或续费变更原因')
-      return
-    }
-    renewClientPlan(client.id, selectedPlan, renewReason.trim())
-    toast.success(`已为「${client.companyShortName}」应用新套餐并延长有效期`)
-  }
-
-  const handleSaveEntitlements = () => {
-    if (!client) return
-    updateClientProfile(client.id, {
-      websiteLimit: Math.max(0, Number(websiteLimit) || 0),
-      dailyPublishQuota:
-        dailyQuota.trim() === '' ? null : Math.max(0, Number(dailyQuota) || 0),
-      allowWebPublish,
-      allowDesktopPublish,
-      allowCustomModel,
-      allowCustomStorage,
-    })
-    toast.success('客户实时门禁配额与独立开关已生效')
-  }
-
-  const handleSavePlatforms = () => {
-    if (!client) return
-    updateClientPlatformLimits(client.id, platformLimits)
-    toast.success('14 大自媒体平台账号绑定上限已同步下发至客户端')
-  }
+  const st = STATE_META[customer.state]
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent className='flex w-full flex-col gap-0 p-0 sm:max-w-[660px]'>
-        <SheetHeader className='border-b border-border/80 px-6 py-4 text-start'>
-          {mode === 'create' ? (
-            <>
-              <SheetTitle className='text-base font-semibold'>
-                新建终端客户开户
-              </SheetTitle>
-              <SheetDescription className='text-xs'>
-                创建客户独立工作台账号，同步初始化订阅套餐、站点配额与初始算力包。
-              </SheetDescription>
-            </>
-          ) : (
-            client && (
-              <div className='space-y-1.5'>
-                <div className='flex flex-wrap items-center gap-2'>
-                  <SheetTitle className='text-base font-semibold'>
-                    {client.companyName}
-                  </SheetTitle>
-                  <Badge variant='outline' className='text-[11px] font-normal'>
-                    {client.planName}
-                  </Badge>
-                </div>
-                <SheetDescription className='flex flex-wrap items-center gap-x-3 gap-y-1 text-xs'>
-                  <span>
-                    账号：<code className='font-mono'>@{client.username}</code>
-                  </span>
-                  <span>·</span>
-                  <span>到期：{client.expiresAt}</span>
-                  <span>·</span>
-                  <span className='tabular-nums'>
-                    可用算力：{client.creditsBalance.toLocaleString()} 点
-                  </span>
-                </SheetDescription>
-              </div>
-            )
-          )}
+      <SheetContent size='lg' className='flex flex-col'>
+        {/* 头部固定不动，切换 Tab 零重绘零频闪 */}
+        <SheetHeader className='flex-row items-center justify-start gap-3 py-3.5'>
+          <span className='grid size-8 shrink-0 place-items-center rounded-[8px] bg-[var(--primary-subtle)] text-xs font-medium text-primary'>
+            {customer.name.slice(0, 1)}
+          </span>
+          <div className='min-w-0 flex-1'>
+            <SheetTitle className='truncate'>{customer.name}</SheetTitle>
+            <div className='font-mono text-xs text-[var(--foreground-tertiary)]'>
+              {customer.id} · @{customer.username}
+            </div>
+          </div>
+          <StatusBadge tone={st.tone} label={st.label} />
         </SheetHeader>
 
-        {mode === 'create' ? (
-          <form
-            onSubmit={handleCreateSubmit}
-            className='flex-1 space-y-5 overflow-y-auto px-6 py-5'
-          >
-            <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
-              <div className='space-y-1.5'>
-                <Label className='text-xs'>
-                  客户登录账号 <span className='text-destructive'>*</span>
-                </Label>
-                <Input
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  placeholder='如：huaxing_tech'
-                  className='h-8 font-mono text-xs'
-                />
-              </div>
-              <div className='space-y-1.5'>
-                <Label className='text-xs'>所属行业分类</Label>
-                <Input
-                  value={industry}
-                  onChange={(e) => setIndustry(e.target.value)}
-                  placeholder='如：工业制造 / 企服财税'
-                  className='h-8 text-xs'
-                />
-              </div>
-              <div className='space-y-1.5 sm:col-span-2'>
-                <Label className='text-xs'>
-                  企业全称 <span className='text-destructive'>*</span>
-                </Label>
-                <Input
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder='营业执照完整企业名称'
-                  className='h-8 text-xs'
-                />
-              </div>
-              <div className='space-y-1.5'>
-                <Label className='text-xs'>企业品牌简称</Label>
-                <Input
-                  value={companyShortName}
-                  onChange={(e) => setCompanyShortName(e.target.value)}
-                  placeholder='注入 {企业简称} 变量'
-                  className='h-8 text-xs'
-                />
-              </div>
-              <div className='space-y-1.5'>
-                <Label className='text-xs'>业务联系人与手机</Label>
-                <div className='flex gap-2'>
-                  <Input
-                    value={contactName}
-                    onChange={(e) => setContactName(e.target.value)}
-                    placeholder='联系人'
-                    className='h-8 w-24 text-xs'
-                  />
-                  <Input
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder='11 位手机号'
-                    className='h-8 flex-1 font-mono text-xs'
-                  />
+        <Tabs
+          value={activeTab}
+          onValueChange={setActiveTab}
+          className='flex min-h-0 flex-1 flex-col gap-0'
+        >
+          <div className='px-5 pt-2'>
+            <TabsList variant='underline'>
+              <TabsTrigger value='overview'>基本档案</TabsTrigger>
+              <TabsTrigger value='plan'>套餐与续费</TabsTrigger>
+              <TabsTrigger value='accounts'>
+                14 平台上限
+                <Badge variant='count' className='ms-1'>
+                  {customer.mediaUsed}
+                </Badge>
+              </TabsTrigger>
+              <TabsTrigger value='ledger'>算力流水</TabsTrigger>
+              <TabsTrigger value='logs'>审计轨迹</TabsTrigger>
+            </TabsList>
+          </div>
+
+          <div className='flex-1 overflow-y-auto p-5'>
+            {/* 1. 基本档案 */}
+            <TabsContent value='overview' className='space-y-6'>
+              <section>
+                <h3 className='mb-3 text-sm font-medium text-foreground'>
+                  租户档案
+                </h3>
+                <dl className='grid grid-cols-2 gap-x-6 gap-y-4 text-sm'>
+                  <div>
+                    <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                      客户编号
+                    </dt>
+                    <dd className='mt-0.5 font-mono text-foreground'>
+                      {customer.id}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                      主登录账号
+                    </dt>
+                    <dd className='mt-0.5 font-mono text-foreground'>
+                      @{customer.username}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                      所属行业
+                    </dt>
+                    <dd className='mt-0.5 text-foreground'>
+                      {customer.industry}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                      服务状态
+                    </dt>
+                    <dd className='mt-0.5'>
+                      <StatusBadge tone={st.tone} label={st.label} />
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                      订阅套餐
+                    </dt>
+                    <dd className='mt-0.5'>
+                      <Badge variant={customer.planTone}>
+                        {customer.planName}
+                      </Badge>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                      服务到期
+                    </dt>
+                    <dd className='mt-0.5 font-mono text-foreground tabular-nums'>
+                      {customer.expire}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                      可用算力
+                    </dt>
+                    <dd className='mt-0.5 font-mono text-foreground tabular-nums'>
+                      {customer.credits.toLocaleString('zh-CN')} 点
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                      最近活跃
+                    </dt>
+                    <dd className='mt-0.5 text-foreground'>{customer.active}</dd>
+                  </div>
+                  <div className='col-span-2'>
+                    <dt className='text-xs text-[var(--foreground-tertiary)]'>
+                      经营地址（保留变量 <code className='font-mono'>{'{地址}'}</code>）
+                    </dt>
+                    <dd className='mt-0.5 text-foreground'>
+                      {customer.address}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+
+              <section>
+                <h3 className='mb-3 text-sm font-medium text-foreground'>
+                  实时配额水位
+                </h3>
+                <div className='space-y-3'>
+                  {[
+                    {
+                      label: '企业站点绑定',
+                      used: customer.siteUsed,
+                      limit: customer.siteLimit,
+                    },
+                    {
+                      label: '自媒体矩阵号',
+                      used: customer.mediaUsed,
+                      limit: customer.mediaLimit,
+                    },
+                    {
+                      label: '私有知识库存储 (GB)',
+                      used: customer.kbUsedGb,
+                      limit: customer.kbLimitGb,
+                    },
+                  ].map((q) => {
+                    const ratio = q.used / Math.max(1, q.limit)
+                    const pct = Math.min(100, Math.round(ratio * 100))
+                    return (
+                      <div key={q.label}>
+                        <div className='mb-1.5 flex items-center justify-between text-[13px]'>
+                          <span className='text-[var(--foreground-strong)]'>
+                            {q.label}
+                          </span>
+                          <span className='font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                            {q.used} / {q.limit}
+                          </span>
+                        </div>
+                        <div className='h-[5px] w-full overflow-hidden rounded-full bg-[var(--g-200)]'>
+                          <div
+                            style={{ width: `${pct}%` }}
+                            className={cn(
+                              'h-full rounded-full transition-all duration-300',
+                              ratio >= 0.9 ? 'bg-[var(--warning)]' : 'bg-primary'
+                            )}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+
+              <section>
+                <h3 className='mb-3 text-sm font-medium text-[var(--danger-fg)]'>
+                  高危治理区
+                </h3>
+                <Card className='border-[var(--danger-border)]'>
+                  <div className='flex items-center justify-between gap-4 p-4'>
+                    <div className='min-w-0 flex-1'>
+                      <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                        停用客户账号
+                      </div>
+                      <div className='text-xs text-[var(--foreground-tertiary)]'>
+                        立即阻断全部写接口与发布调度；历史账本保留，可随时恢复。
+                      </div>
+                    </div>
+                    <Button
+                      type='button'
+                      variant='danger-soft'
+                      size='sm'
+                      disabled={customer.state === 'disabled'}
+                      onClick={() => onRequestDisable(customer.id)}
+                    >
+                      停用账号
+                    </Button>
+                  </div>
+
+                  <div className='flex items-center justify-between gap-4 border-t border-[var(--row-border)] p-4'>
+                    <div className='min-w-0 flex-1'>
+                      <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                        物理删除客户
+                      </div>
+                      <div className='text-xs text-[var(--foreground-tertiary)]'>
+                        {customer.paid
+                          ? '该客户已产生付费或算力流水，受财务账本红线保护，禁止物理删除。'
+                          : '仅限零流水测试号清退，删除后不可恢复。'}
+                      </div>
+                    </div>
+
+                    {customer.paid ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span tabIndex={0} className='inline-flex'>
+                            <Button
+                              type='button'
+                              variant='danger-soft'
+                              size='sm'
+                              disabled
+                            >
+                              删除客户
+                            </Button>
+                          </span>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          禁用原因：存在付费/算力流水（财务账本红线 D-12）
+                        </TooltipContent>
+                      </Tooltip>
+                    ) : (
+                      <Button
+                        type='button'
+                        variant='danger-soft'
+                        size='sm'
+                        onClick={() => onRequestDeleteZero(customer)}
+                      >
+                        删除客户
+                      </Button>
+                    )}
+                  </div>
+                </Card>
+              </section>
+            </TabsContent>
+
+            {/* 2. 套餐与续费 */}
+            <TabsContent value='plan' className='space-y-6'>
+              <section>
+                <div className='mb-3 flex items-center justify-between'>
+                  <h3 className='text-sm font-medium text-foreground'>
+                    目标套餐规格
+                  </h3>
+                  <span className='text-xs text-[var(--foreground-tertiary)]'>
+                    当前到期{' '}
+                    <span className='font-mono font-medium text-[var(--foreground-strong)] tabular-nums'>
+                      {customer.expire}
+                    </span>
+                  </span>
+                </div>
+
+                <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-2'>
+                  {PLAN_CATALOG.map((p) => {
+                    const checked = pickedPlan === p.code
+                    return (
+                      <button
+                        key={p.code}
+                        type='button'
+                        role='radio'
+                        aria-checked={checked}
+                        onClick={() => setPickedPlan(p.code)}
+                        className={cn(
+                          'flex flex-col gap-1 rounded-[8px] border p-3.5 text-start transition-[border-color,background-color,box-shadow] duration-150',
+                          checked
+                            ? 'border-primary bg-[color-mix(in_srgb,var(--primary)_4%,var(--surface))] shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_10%,transparent)]'
+                            : 'border-[var(--surface-border)] bg-[var(--surface)] hover:border-[var(--border-strong)]'
+                        )}
+                      >
+                        <div className='flex items-center gap-2'>
+                          <span className='text-sm font-medium text-[var(--foreground-strong)]'>
+                            {p.name}
+                          </span>
+                          {p.code === customer.planCode && (
+                            <Badge variant='primary'>当前</Badge>
+                          )}
+                          <span className='ms-auto font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                            ¥{p.priceRmb.toLocaleString('zh-CN')}
+                          </span>
+                        </div>
+                        <div className='text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                          {p.siteLimit} 个官网站点 · {p.mediaLimit} 个自媒体号
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              </section>
+
+              <div className='flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--row-border)] bg-[var(--surface-muted)] px-4 py-3.5'>
+                <div>
+                  <div className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                    变更权益并顺延周期
+                  </div>
+                  <div className='text-xs text-[var(--foreground-tertiary)]'>
+                    保存后 60 秒内实时刷新客户端 RBAC 权限快照
+                  </div>
+                </div>
+                <div className='flex items-center gap-2'>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='sm'
+                    onClick={() => {
+                      const nextExp = renewCustomerYear(customer.id)
+                      appMessage.success(`已顺延服务期至 ${nextExp}`)
+                    }}
+                  >
+                    +1 年续期
+                  </Button>
+                  <Button
+                    type='button'
+                    size='sm'
+                    onClick={() => {
+                      applyCustomerPlan(customer.id, pickedPlan)
+                      const p = PLAN_CATALOG.find((x) => x.code === pickedPlan)
+                      appMessage.success(
+                        `已将「${customer.name}」变更为${p?.name ?? ''}`
+                      )
+                    }}
+                  >
+                    应用套餐
+                  </Button>
                 </div>
               </div>
-              <div className='space-y-1.5 sm:col-span-2'>
-                <Label className='text-xs'>
-                  企业经营地址（绑定提示词 <code className='font-mono'>{'{地址}'}</code> 占位符）
-                </Label>
-                <Input
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder='如：苏州市工业园区星湖街 328 号创意产业园'
-                  className='h-8 text-xs'
-                />
-              </div>
-            </div>
+            </TabsContent>
 
-            <div className='space-y-2.5'>
-              <Label className='text-xs'>选择初始开通套餐</Label>
-              <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-2'>
-                {PLAN_CATALOG.map((plan) => {
-                  const active = selectedPlan === plan.code
+            {/* 3. 14 平台上限与已绑账号巡检 */}
+            <TabsContent value='accounts' className='space-y-6'>
+              <section>
+                <h3 className='mb-2.5 text-sm font-medium text-foreground'>
+                  已绑定矩阵账号健康态
+                </h3>
+                <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)]'>
+                  <Table>
+                    <TableHeader>
+                      <TableRow className='hover:bg-transparent'>
+                        <TableHead>自媒体平台</TableHead>
+                        <TableHead>绑定账号</TableHead>
+                        <TableHead>授权状态</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {customer.boundAccounts.length > 0 ? (
+                        customer.boundAccounts.map((acc) => (
+                          <TableRow key={`${acc.platform}-${acc.account}`}>
+                            <TableCell className='font-medium text-[var(--foreground-strong)]'>
+                              {acc.platform}
+                            </TableCell>
+                            <TableCell className='font-mono text-[var(--foreground-tertiary)]'>
+                              {acc.account}
+                            </TableCell>
+                            <TableCell>
+                              {acc.valid ? (
+                                <StatusBadge tone='success' label='授权有效' />
+                              ) : (
+                                <StatusBadge
+                                  tone='danger'
+                                  label='Cookie 过期'
+                                />
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))
+                      ) : (
+                        <TableRow>
+                          <TableCell
+                            colSpan={3}
+                            className='py-6 text-center text-xs text-[var(--foreground-muted)]'
+                          >
+                            该租户暂未在桌面端授权绑定自媒体账号
+                          </TableCell>
+                        </TableRow>
+                      )}
+                    </TableBody>
+                  </Table>
+                </div>
+              </section>
+
+              <section>
+                <div className='mb-2.5 flex flex-wrap items-center justify-between gap-2'>
+                  <h3 className='text-sm font-medium text-foreground'>
+                    14 自媒体平台单平台上限（设为 0 即禁止绑定）
+                  </h3>
+                  <Button
+                    type='button'
+                    size='xs'
+                    onClick={() => {
+                      updateCustomerPlatformLimits(customer.id, platformLimits)
+                      appMessage.success('14 平台绑定上限已保存并实时下发')
+                    }}
+                  >
+                    保存平台配额
+                  </Button>
+                </div>
+                <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
+                  {SELF_MEDIA_PLATFORMS.map((p) => {
+                    const val = platformLimits[p.key] ?? 0
+                    return (
+                      <div
+                        key={p.key}
+                        className={cn(
+                          'flex items-center justify-between rounded-[8px] border px-3 py-2',
+                          val > 0
+                            ? 'border-[var(--surface-border)] bg-[var(--surface)]'
+                            : 'border-[var(--row-border)] bg-[var(--surface-muted)] opacity-65'
+                        )}
+                      >
+                        <div className='flex min-w-0 items-center gap-2'>
+                          <img
+                            src={p.icon}
+                            alt={p.name}
+                            className='size-5 shrink-0 rounded object-contain'
+                          />
+                          <span className='truncate text-[13px] text-[var(--foreground-strong)]'>
+                            {p.name}
+                          </span>
+                        </div>
+                        <div className='flex items-center gap-1.5'>
+                          <Input
+                            size='sm'
+                            type='number'
+                            min={0}
+                            max={200}
+                            value={val}
+                            onChange={(e) =>
+                              setPlatformLimits((prev) => ({
+                                ...prev,
+                                [p.key]: Math.max(
+                                  0,
+                                  Number(e.target.value) || 0
+                                ),
+                              }))
+                            }
+                            className='h-7 w-16 text-end font-mono text-xs tabular-nums'
+                          />
+                          <span className='text-xs text-[var(--foreground-muted)]'>
+                            号
+                          </span>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            </TabsContent>
+
+            {/* 4. 算力流水 */}
+            <TabsContent value='ledger'>
+              <div className='overflow-hidden rounded-[12px] border border-[var(--surface-border)]'>
+                <Table>
+                  <TableHeader>
+                    <TableRow className='hover:bg-transparent'>
+                      <TableHead>记账时间</TableHead>
+                      <TableHead>算力场景</TableHead>
+                      <TableHead className='text-end'>变动 (点)</TableHead>
+                      <TableHead className='text-end'>结余 (点)</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {customer.ledger.map((entry) => (
+                      <TableRow key={entry.id}>
+                        <TableCell className='font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                          {entry.time}
+                        </TableCell>
+                        <TableCell className='text-foreground'>
+                          {entry.scene}
+                        </TableCell>
+                        <TableCell
+                          className={cn(
+                            'text-end font-mono tabular-nums',
+                            entry.delta > 0 &&
+                              'font-medium text-[var(--success-fg)]'
+                          )}
+                        >
+                          {entry.delta > 0 ? '+' : ''}
+                          {entry.delta.toLocaleString('zh-CN')}
+                        </TableCell>
+                        <TableCell className='text-end font-mono tabular-nums'>
+                          {entry.balanceAfter.toLocaleString('zh-CN')}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </TabsContent>
+
+            {/* 5. 审计轨迹 */}
+            <TabsContent value='logs'>
+              <div className='space-y-4'>
+                {customer.logs.map((log, idx) => {
+                  const IconComp =
+                    log.icon === 'coins'
+                      ? Coins
+                      : log.icon === 'ban'
+                        ? Ban
+                        : log.icon === 'lock'
+                          ? Lock
+                          : Edit3
+                  const isLast = idx === customer.logs.length - 1
                   return (
-                    <button
-                      key={plan.code}
-                      type='button'
-                      onClick={() => setSelectedPlan(plan.code)}
+                    <div
+                      key={log.id}
                       className={cn(
-                        'flex flex-col items-start rounded-lg border p-3 text-start transition-colors',
-                        active
-                          ? 'border-foreground bg-muted/40'
-                          : 'border-border/80 hover:bg-muted/20'
+                        'relative grid grid-cols-[20px_minmax(0,1fr)] gap-3',
+                        !isLast &&
+                          'before:absolute before:start-[9px] before:top-[22px] before:-bottom-4 before:w-px before:bg-[var(--surface-border)]'
                       )}
                     >
-                      <div className='flex w-full items-center justify-between'>
-                        <span className='text-xs font-semibold'>{plan.name}</span>
-                        <span className='font-mono text-xs font-semibold tabular-nums'>
-                          ¥{plan.priceRmb.toLocaleString()}
-                          <span className='font-normal text-muted-foreground'>
-                            /{plan.durationLabel}
+                      <span
+                        className={cn(
+                          'grid size-5 place-items-center rounded-full',
+                          log.tone === 'primary' &&
+                            'bg-[var(--primary-subtle)] text-primary',
+                          log.tone === 'success' &&
+                            'bg-[var(--success-bg)] text-[var(--success-fg)]',
+                          log.tone === 'danger' &&
+                            'bg-[var(--danger-bg)] text-[var(--danger-fg)]',
+                          log.tone === 'neutral' &&
+                            'bg-[var(--g-200)] text-[var(--foreground-tertiary)]'
+                        )}
+                      >
+                        <IconComp className='size-3' />
+                      </span>
+                      <div>
+                        <div className='flex items-center justify-between gap-2'>
+                          <span className='text-[13px] font-medium text-[var(--foreground-strong)]'>
+                            {log.title}
                           </span>
-                        </span>
+                          <span className='font-mono text-xs text-[var(--foreground-muted)] tabular-nums'>
+                            {log.time}
+                          </span>
+                        </div>
+                        <div className='mt-0.5 text-xs text-[var(--foreground-tertiary)]'>
+                          {log.detail}
+                        </div>
                       </div>
-                      <div className='mt-1.5 text-[11px] text-muted-foreground'>
-                        站点上限 {plan.websiteLimit} 个 · 含{' '}
-                        {(plan.includedCredits / 1000).toFixed(0)}k 算力
-                      </div>
-                    </button>
+                    </div>
                   )
                 })}
               </div>
-            </div>
+            </TabsContent>
+          </div>
+        </Tabs>
 
-            <div className='flex justify-end gap-2 border-t border-border/70 pt-4'>
-              <Button
-                type='button'
-                variant='outline'
-                size='sm'
-                onClick={() => onOpenChange(false)}
-              >
-                取消
-              </Button>
-              <Button type='submit' size='sm'>
-                立即创建并下发权益
-              </Button>
-            </div>
-          </form>
-        ) : (
-          client && (
-            <Tabs
-              value={activeTab}
-              onValueChange={setActiveTab}
-              className='flex flex-1 flex-col overflow-hidden'
-            >
-              <div className='border-b border-border/80 px-6 pt-2'>
-                <TabsList className='h-9 w-full justify-start gap-1 bg-transparent p-0'>
-                  <TabsTrigger
-                    value='profile'
-                    className='rounded-none border-b-2 border-transparent px-3 pb-2 text-xs data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none'
-                  >
-                    基础资料
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value='renew'
-                    className='rounded-none border-b-2 border-transparent px-3 pb-2 text-xs data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none'
-                  >
-                    开通 / 续费
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value='entitlements'
-                    className='rounded-none border-b-2 border-transparent px-3 pb-2 text-xs data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none'
-                  >
-                    权益微调
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value='platforms'
-                    className='rounded-none border-b-2 border-transparent px-3 pb-2 text-xs data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none'
-                  >
-                    14 平台上限
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value='logs'
-                    className='rounded-none border-b-2 border-transparent px-3 pb-2 text-xs data-[state=active]:border-foreground data-[state=active]:bg-transparent data-[state=active]:shadow-none'
-                  >
-                    变更记录 ({client.logs.length})
-                  </TabsTrigger>
-                </TabsList>
-              </div>
-
-              <div className='flex-1 overflow-y-auto px-6 py-5'>
-                <TabsContent value='profile' className='mt-0'>
-                  <form onSubmit={handleSaveProfile} className='space-y-4'>
-                    <div className='grid grid-cols-1 gap-4 sm:grid-cols-2'>
-                      <div className='space-y-1.5 sm:col-span-2'>
-                        <Label className='text-xs'>企业全称</Label>
-                        <Input
-                          value={companyName}
-                          onChange={(e) => setCompanyName(e.target.value)}
-                          className='h-8 text-xs'
-                        />
-                      </div>
-                      <div className='space-y-1.5'>
-                        <Label className='text-xs'>
-                          企业简称（<code className='font-mono'>{'{企业简称}'}</code>）
-                        </Label>
-                        <Input
-                          value={companyShortName}
-                          onChange={(e) => setCompanyShortName(e.target.value)}
-                          className='h-8 text-xs'
-                        />
-                      </div>
-                      <div className='space-y-1.5'>
-                        <Label className='text-xs'>所属行业</Label>
-                        <Input
-                          value={industry}
-                          onChange={(e) => setIndustry(e.target.value)}
-                          className='h-8 text-xs'
-                        />
-                      </div>
-                      <div className='space-y-1.5'>
-                        <Label className='text-xs'>联系人</Label>
-                        <Input
-                          value={contactName}
-                          onChange={(e) => setContactName(e.target.value)}
-                          className='h-8 text-xs'
-                        />
-                      </div>
-                      <div className='space-y-1.5'>
-                        <Label className='text-xs'>联系手机号</Label>
-                        <Input
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                          className='h-8 font-mono text-xs'
-                        />
-                      </div>
-                      <div className='space-y-1.5 sm:col-span-2'>
-                        <Label className='text-xs'>企业主官网地址</Label>
-                        <Input
-                          value={website}
-                          onChange={(e) => setWebsite(e.target.value)}
-                          className='h-8 font-mono text-xs'
-                        />
-                      </div>
-                      <div className='space-y-1.5 sm:col-span-2'>
-                        <Label className='text-xs'>
-                          经营服务地址（提示词保留占位符{' '}
-                          <code className='font-mono'>{'{地址}'}</code> 数据源）
-                        </Label>
-                        <Input
-                          value={address}
-                          onChange={(e) => setAddress(e.target.value)}
-                          className='h-8 text-xs'
-                        />
-                      </div>
-                    </div>
-                    <div className='flex justify-end pt-2'>
-                      <Button type='submit' size='sm'>
-                        保存基础资料
-                      </Button>
-                    </div>
-                  </form>
-                </TabsContent>
-
-                <TabsContent value='renew' className='mt-0 space-y-4'>
-                  <div className='grid grid-cols-1 gap-2.5 sm:grid-cols-2'>
-                    {PLAN_CATALOG.map((plan) => {
-                      const active = selectedPlan === plan.code
-                      return (
-                        <button
-                          key={plan.code}
-                          type='button'
-                          onClick={() => setSelectedPlan(plan.code)}
-                          className={cn(
-                            'relative flex flex-col items-start rounded-lg border p-3.5 text-start transition-colors',
-                            active
-                              ? 'border-foreground bg-muted/40'
-                              : 'border-border/80 hover:bg-muted/20'
-                          )}
-                        >
-                          <div className='flex w-full items-center justify-between'>
-                            <span className='text-xs font-semibold'>
-                              {plan.name}
-                            </span>
-                            {active && <Check className='size-3.5' />}
-                          </div>
-                          <div className='mt-1 font-mono text-base font-semibold tabular-nums'>
-                            ¥{plan.priceRmb.toLocaleString()}
-                            <span className='ms-1 text-[11px] font-normal text-muted-foreground'>
-                              / {plan.durationLabel}
-                            </span>
-                          </div>
-                          <div className='mt-2 space-y-0.5 text-[11px] text-muted-foreground'>
-                            <div>
-                              站点绑定上限：{plan.websiteLimit} 个 · 日发文：
-                              {plan.dailyPublishQuota ?? '不限'}
-                            </div>
-                            <div>
-                              配套算力：{plan.includedCredits.toLocaleString()} 点
-                            </div>
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
-
-                  <div className='space-y-1.5'>
-                    <Label className='text-xs'>开通 / 续费审计事由</Label>
-                    <Input
-                      value={renewReason}
-                      onChange={(e) => setRenewReason(e.target.value)}
-                      className='h-8 text-xs'
-                    />
-                  </div>
-
-                  <div className='flex justify-end pt-1'>
-                    <Button size='sm' onClick={handleRenewSubmit}>
-                      执行套餐变更并顺延有效期
-                    </Button>
-                  </div>
-                </TabsContent>
-
-                <TabsContent value='entitlements' className='mt-0 space-y-4'>
-                  <div className='rounded-lg border border-border/70 bg-muted/20 p-3 text-xs text-muted-foreground'>
-                    单客特批配额优先于套餐默认模板，保存后客户端写接口门禁即时按新阈值拦截或放行。
-                  </div>
-
-                  <div className='grid grid-cols-2 gap-4'>
-                    <div className='space-y-1.5'>
-                      <Label className='text-xs'>CMS 网站绑定上限（个）</Label>
-                      <Input
-                        type='number'
-                        min={0}
-                        value={websiteLimit}
-                        onChange={(e) => setWebsiteLimit(e.target.value)}
-                        className='h-8 font-mono text-xs tabular-nums'
-                      />
-                    </div>
-                    <div className='space-y-1.5'>
-                      <Label className='text-xs'>
-                        单日发文配额（篇，留空代表不限）
-                      </Label>
-                      <Input
-                        type='number'
-                        min={0}
-                        value={dailyQuota}
-                        onChange={(e) => setDailyQuota(e.target.value)}
-                        placeholder='不限篇数'
-                        className='h-8 font-mono text-xs tabular-nums'
-                      />
-                    </div>
-                  </div>
-
-                  <div className='divide-y divide-border/70 rounded-lg border border-border/80'>
-                    {[
-                      {
-                        label: '允许 Web 云端网站直发',
-                        desc: '开启后可在网页工作台直接推送 CMS 站点文章',
-                        checked: allowWebPublish,
-                        onChange: setAllowWebPublish,
-                      },
-                      {
-                        label: '允许桌面客户端自媒体矩阵发布',
-                        desc: '授权登录星辰发 Electron 桌面执行器派发自媒体任务',
-                        checked: allowDesktopPublish,
-                        onChange: setAllowDesktopPublish,
-                      },
-                      {
-                        label: '允许配置私有大模型 API Key',
-                        desc: '支持客户接入自有 DeepSeek / 通义千问密钥免扣平台算力',
-                        checked: allowCustomModel,
-                        onChange: setAllowCustomModel,
-                      },
-                      {
-                        label: '允许配置企业自有 OSS / COS 存储桶',
-                        desc: '图片素材直传客户私有云存储域名，保障外链资产独立',
-                        checked: allowCustomStorage,
-                        onChange: setAllowCustomStorage,
-                      },
-                    ].map((item) => (
-                      <div
-                        key={item.label}
-                        className='flex items-center justify-between gap-4 px-3.5 py-3'
-                      >
-                        <div>
-                          <div className='text-xs font-medium'>{item.label}</div>
-                          <div className='text-[11px] text-muted-foreground'>
-                            {item.desc}
-                          </div>
-                        </div>
-                        <Switch
-                          checked={item.checked}
-                          onCheckedChange={item.onChange}
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className='flex justify-end'>
-                    <Button size='sm' onClick={handleSaveEntitlements}>
-                      保存特批门禁配置
-                    </Button>
-                  </div>
-                </TabsContent>
-
-                <TabsContent value='platforms' className='mt-0 space-y-4'>
-                  <div className='flex flex-wrap items-center justify-between gap-2'>
-                    <span className='text-xs text-muted-foreground'>
-                      设为 <code className='font-mono'>0</code> 即禁止绑定该平台账号
-                    </span>
-                    <div className='flex gap-1.5'>
-                      <Button
-                        type='button'
-                        variant='outline'
-                        size='sm'
-                        className='h-7 text-xs'
-                        onClick={() => {
-                          const next: Record<string, number> = {}
-                          for (const p of SELF_MEDIA_PLATFORMS) next[p.key] = 10
-                          setPlatformLimits(next)
-                        }}
-                      >
-                        全平台设为 10 个
-                      </Button>
-                      <Button
-                        type='button'
-                        variant='outline'
-                        size='sm'
-                        className='h-7 text-xs'
-                        onClick={() => {
-                          const next: Record<string, number> = {}
-                          for (const p of SELF_MEDIA_PLATFORMS) {
-                            next[p.key] = p.supported ? p.defaultLimit : 0
-                          }
-                          setPlatformLimits(next)
-                        }}
-                      >
-                        仅开放主力直发平台
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className='grid grid-cols-1 gap-2 sm:grid-cols-2'>
-                    {SELF_MEDIA_PLATFORMS.map((platform) => {
-                      const val = platformLimits[platform.key] ?? 0
-                      return (
-                        <div
-                          key={platform.key}
-                          className={cn(
-                            'flex items-center justify-between rounded-lg border px-3 py-2 transition-colors',
-                            val > 0
-                              ? 'border-border/90 bg-background'
-                              : 'border-border/50 bg-muted/20 opacity-70'
-                          )}
-                        >
-                          <div className='flex items-center gap-2.5 min-w-0'>
-                            <img
-                              src={platform.icon}
-                              alt={platform.name}
-                              className='size-6 shrink-0 rounded object-contain'
-                            />
-                            <div className='min-w-0'>
-                              <div className='truncate text-xs font-medium'>
-                                {platform.name}
-                              </div>
-                              <div className='text-[10px] text-muted-foreground'>
-                                {platform.supported ? '主力图文直发' : '扩展生态矩阵'}
-                              </div>
-                            </div>
-                          </div>
-                          <div className='flex items-center gap-1.5'>
-                            <Input
-                              type='number'
-                              min={0}
-                              max={200}
-                              value={val}
-                              onChange={(e) =>
-                                setPlatformLimits((prev) => ({
-                                  ...prev,
-                                  [platform.key]: Math.max(
-                                    0,
-                                    Number(e.target.value) || 0
-                                  ),
-                                }))
-                              }
-                              className='h-7 w-16 text-end font-mono text-xs tabular-nums'
-                            />
-                            <span className='text-[11px] text-muted-foreground'>
-                              个
-                            </span>
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-
-                  <div className='flex justify-end pt-1'>
-                    <Button size='sm' onClick={handleSavePlatforms}>
-                      同步 14 平台账号上限
-                    </Button>
-                  </div>
-                </TabsContent>
-
-                <TabsContent value='logs' className='mt-0 space-y-3'>
-                  <div className='flex items-center gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground'>
-                    <ShieldAlert className='size-3.5 shrink-0 text-foreground' />
-                    <span>
-                      产生过付费或算力流水的企业客户受财务账本保护，仅支持停用，严禁物理级联删除。
-                    </span>
-                  </div>
-
-                  <div className='space-y-2.5'>
-                    {client.logs.map((log) => (
-                      <div
-                        key={log.id}
-                        className='rounded-lg border border-border/80 p-3 text-xs'
-                      >
-                        <div className='flex items-center justify-between'>
-                          <span className='font-medium'>{log.action}</span>
-                          <span className='font-mono text-[11px] text-muted-foreground tabular-nums'>
-                            {log.createdAt}
-                          </span>
-                        </div>
-                        <div className='mt-1 text-[11px] text-muted-foreground'>
-                          套餐变更：{log.beforePlan} →{' '}
-                          <span className='font-medium text-foreground'>
-                            {log.afterPlan}
-                          </span>{' '}
-                          · 操作人：{log.operator}
-                        </div>
-                        <div className='mt-1.5 rounded bg-muted/40 px-2.5 py-1.5 text-[11px] text-foreground/90'>
-                          {log.reason}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </TabsContent>
-              </div>
-            </Tabs>
-          )
-        )}
+        <SheetFooter>
+          <Button
+            type='button'
+            variant='outline'
+            size='sm'
+            onClick={() => onOpenChange(false)}
+          >
+            关闭
+          </Button>
+          <Button
+            type='button'
+            size='sm'
+            onClick={() => onOpenCredit(customer)}
+          >
+            <Coins className='size-3.5' />
+            手工调账
+          </Button>
+        </SheetFooter>
       </SheetContent>
     </Sheet>
   )

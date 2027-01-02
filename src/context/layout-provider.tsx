@@ -1,25 +1,17 @@
 import { createContext, useContext, useState } from 'react'
-import { getCookie, setCookie } from '@/lib/cookies'
+import { useUiPrefsStore } from '@/stores/ui-prefs-store'
 
 export type Collapsible = 'offcanvas' | 'icon' | 'none'
 export type Variant = 'inset' | 'sidebar' | 'floating'
 
-// Cookie constants following the pattern from sidebar.tsx
-const LAYOUT_COLLAPSIBLE_COOKIE_NAME = 'layout_collapsible'
-const LAYOUT_VARIANT_COOKIE_NAME = 'layout_variant'
-const LAYOUT_COOKIE_MAX_AGE = 60 * 60 * 24 * 7 // 7 days
-
-// Default values
-const DEFAULT_VARIANT = 'inset'
-const DEFAULT_COLLAPSIBLE = 'icon'
+const DEFAULT_VARIANT: Variant = 'sidebar'
+const DEFAULT_COLLAPSIBLE: Collapsible = 'icon'
 
 type LayoutContextType = {
   resetLayout: () => void
-
   defaultCollapsible: Collapsible
   collapsible: Collapsible
   setCollapsible: (collapsible: Collapsible) => void
-
   defaultVariant: Variant
   variant: Variant
   setVariant: (variant: Variant) => void
@@ -27,54 +19,35 @@ type LayoutContextType = {
 
 const LayoutContext = createContext<LayoutContextType | null>(null)
 
-type LayoutProviderProps = {
-  children: React.ReactNode
-}
-
-export function LayoutProvider({ children }: LayoutProviderProps) {
-  const [collapsible, _setCollapsible] = useState<Collapsible>(() => {
-    const saved = getCookie(LAYOUT_COLLAPSIBLE_COOKIE_NAME)
-    return (saved as Collapsible) || DEFAULT_COLLAPSIBLE
-  })
-
-  const [variant, _setVariant] = useState<Variant>(() => {
-    const saved = getCookie(LAYOUT_VARIANT_COOKIE_NAME)
-    return (saved as Variant) || DEFAULT_VARIANT
-  })
-
-  const setCollapsible = (newCollapsible: Collapsible) => {
-    _setCollapsible(newCollapsible)
-    setCookie(
-      LAYOUT_COLLAPSIBLE_COOKIE_NAME,
-      newCollapsible,
-      LAYOUT_COOKIE_MAX_AGE
-    )
-  }
-
-  const setVariant = (newVariant: Variant) => {
-    _setVariant(newVariant)
-    setCookie(LAYOUT_VARIANT_COOKIE_NAME, newVariant, LAYOUT_COOKIE_MAX_AGE)
-  }
+export function LayoutProvider({ children }: { children: React.ReactNode }) {
+  const [collapsible, setCollapsible] =
+    useState<Collapsible>(DEFAULT_COLLAPSIBLE)
+  const [variant, setVariant] = useState<Variant>(DEFAULT_VARIANT)
+  const resetPrefs = useUiPrefsStore((s) => s.resetPrefs)
 
   const resetLayout = () => {
     setCollapsible(DEFAULT_COLLAPSIBLE)
     setVariant(DEFAULT_VARIANT)
+    resetPrefs()
   }
 
-  const contextValue: LayoutContextType = {
-    resetLayout,
-    defaultCollapsible: DEFAULT_COLLAPSIBLE,
-    collapsible,
-    setCollapsible,
-    defaultVariant: DEFAULT_VARIANT,
-    variant,
-    setVariant,
-  }
-
-  return <LayoutContext value={contextValue}>{children}</LayoutContext>
+  return (
+    <LayoutContext
+      value={{
+        resetLayout,
+        defaultCollapsible: DEFAULT_COLLAPSIBLE,
+        collapsible,
+        setCollapsible,
+        defaultVariant: DEFAULT_VARIANT,
+        variant,
+        setVariant,
+      }}
+    >
+      {children}
+    </LayoutContext>
+  )
 }
 
-// Define the hook for the provider
 // eslint-disable-next-line react-refresh/only-export-components
 export function useLayout() {
   const context = useContext(LayoutContext)

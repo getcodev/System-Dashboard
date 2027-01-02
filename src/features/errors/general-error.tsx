@@ -16,11 +16,11 @@ export function GeneralError({
     <div className={cn('h-svh w-full', className)}>
       <div className='m-auto flex h-full w-full flex-col items-center justify-center gap-2 px-4'>
         {!minimal && (
-          <h1 className='font-mono text-6xl leading-tight font-semibold tracking-tight'>
+          <h1 className='font-mono text-6xl leading-tight font-medium tracking-tight'>
             500
           </h1>
         )}
-        <span className='text-sm font-semibold'>后台服务响应异常</span>
+        <span className='text-sm font-medium'>后台服务响应异常</span>
         <p className='text-center text-xs text-muted-foreground'>
           请求处理过程中遇到未预期错误，请稍后重试或检查网关日志。
         </p>

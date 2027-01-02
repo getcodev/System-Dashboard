@@ -1,108 +1,381 @@
+/* =============================================================================
+ * Getfa Admin v2 · Design Tokens & Shadcn v4 Semantic Bridge (Draft 3.6)
+ * 400/500 双档克制字重 + #f2f4f8 冷灰画布独立白卡流 + 9 级 color-mix 混色灰阶
+ * ========================================================================== */
+
 :root {
-  --radius: 0.5rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0.005 285);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0.005 285);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0.005 285);
-  --primary: oklch(0.185 0.006 285);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.003 265);
-  --secondary-foreground: oklch(0.21 0.006 285);
-  --muted: oklch(0.967 0.003 265);
-  --muted-foreground: oklch(0.52 0.014 265);
-  --accent: oklch(0.962 0.004 265);
-  --accent-foreground: oklch(0.185 0.006 285);
-  --destructive: oklch(0.577 0.225 27.3);
-  --border: oklch(0.922 0.005 265);
-  --input: oklch(0.915 0.006 265);
-  --ring: oklch(0.65 0.015 265);
+  /* ---------- 1. 字体 ---------- */
+  --font-sans: 'Inter', 'Inter Variable', 'Noto Sans SC', 'HarmonyOS Sans SC',
+    'MiSans', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo,
+    Consolas, monospace;
 
-  /* High-signal telemetry tokens */
-  --telemetry-ink: oklch(0.205 0.008 285);
-  --telemetry-blue: oklch(0.53 0.19 258);
-  --telemetry-emerald: oklch(0.60 0.16 160);
-  --telemetry-amber: oklch(0.72 0.16 74);
-  --telemetry-rose: oklch(0.59 0.21 22);
+  /* ---------- 2. 字号阶梯（仅 400 / 500 双档字重） ---------- */
+  --text-caption: 12px;
+  --leading-caption: 18px;
+  --text-body-sm: 13px;
+  --leading-body-sm: 20px;
+  --text-body: 14px;
+  --leading-body: 22px;
+  --text-subtitle: 15px;
+  --leading-subtitle: 22px;
+  --text-card-title: 15px;
+  --leading-card-title: 22px;
+  --text-page-title: 18px;
+  --leading-page-title: 26px;
+  --text-heading: 22px;
+  --leading-heading: 30px;
+  --text-stat: 26px;
+  --leading-stat: 32px;
+  --weight-regular: 400;
+  --weight-medium: 500;
 
-  --chart-1: var(--telemetry-ink);
-  --chart-2: var(--telemetry-emerald);
-  --chart-3: var(--telemetry-blue);
-  --chart-4: var(--telemetry-amber);
-  --chart-5: var(--telemetry-rose);
+  /* ---------- 3. 间距（4px 基线 + 20px 栅格） ---------- */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-3-5: 14px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --page-px: var(--space-5);
+  --page-py: var(--space-4);
+  --content-max: 100%;
+  --gap-grid: var(--space-3-5);
+  --gap-section: var(--space-3-5);
 
-  --sidebar: oklch(0.984 0.002 265);
-  --sidebar-foreground: oklch(0.25 0.008 285);
+  /* ---------- 4. 尺寸 ---------- */
+  --control-xs: 28px;
+  --control-sm: 32px;
+  --control-md: 36px;
+  --icon-btn: 32px;
+  --sidebar-width: 240px;
+  --sidebar-collapsed: 64px;
+  --sidebar-px: var(--space-3);
+  --nav-item-px: var(--space-3);
+  --menu-item-height: 40px;
+  --menu-item-gap: var(--space-1);
+  --menu-group-gap: var(--space-5);
+  --topbar-height: 56px;
+  --stat-icon-box: 44px;
+  --avatar-lg: 36px;
+  --avatar-md: 32px;
+  --avatar-sm: 28px;
+  --form-label: 96px;
+  --dialog-sm: 560px;
+  --dialog-md: 680px;
+  --dialog-lg: 960px;
+  --dialog-xl: 1160px;
+  --drawer-md: 360px;
+  --drawer-lg: 720px;
+
+  /* ---------- 5. 表格内边距密度变量（内边距驱动，严禁锁死行高） ---------- */
+  --th-height: 40px;
+  --cell-py: 12px;
+  --cell-px: 16px;
+
+  /* ---------- 6. 圆角梯队（--radius-base: 12px） ---------- */
+  --radius: 0.75rem;
+  --radius-base: 12px;
+  --radius-card-lg: calc(var(--radius-base) + 4px);
+  --radius-card: var(--radius-base);
+  --radius-dropdown: 10px;
+  --radius-control: calc(var(--radius-base) - 4px);
+  --radius-sm: 6px;
+  --radius-xs: 4px;
+  --radius-full: 9999px;
+
+  /* ---------- 7. 层级固定序列 ---------- */
+  --z-sticky: 10;
+  --z-header: 20;
+  --z-sidebar: 30;
+  --z-bulkbar: 35;
+  --z-drawer: 40;
+  --z-modal: 50;
+  --z-popover: 60;
+  --z-toast: 70;
+  --z-message: 75;
+  --z-tooltip: 80;
+  --z-progress: 90;
+
+  /* ---------- 8. 动效时长与曲线 ---------- */
+  --duration-instant: 100ms;
+  --duration-fast: 150ms;
+  --duration-base: 200ms;
+  --duration-page: 220ms;
+  --duration-slow: 280ms;
+  --duration-countto: 1100ms;
+  --duration-chart: 900ms;
+  --chart-stagger: 45ms;
+  --page-distance: 10px;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-page: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-quart-out: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* ---------- 9. 冷灰画布与 9 级数学混色灰阶 ---------- */
+  --background: #f2f4f8;
+  --surface: #ffffff;
+  --base-ink: #222738;
+
+  --g-100: color-mix(in srgb, var(--base-ink) 4%, var(--surface));
+  --g-200: color-mix(in srgb, var(--base-ink) 8%, var(--surface));
+  --g-300: color-mix(in srgb, var(--base-ink) 14%, var(--surface));
+  --g-400: color-mix(in srgb, var(--base-ink) 24%, var(--surface));
+  --g-500: color-mix(in srgb, var(--base-ink) 48%, var(--surface));
+  --g-600: color-mix(in srgb, var(--base-ink) 62%, var(--surface));
+  --g-700: color-mix(in srgb, var(--base-ink) 75%, var(--surface));
+  --g-800: color-mix(in srgb, var(--base-ink) 88%, var(--surface));
+  --g-900: var(--base-ink);
+
+  --surface-muted: #f7f9fc;
+  --surface-hover: color-mix(in srgb, var(--base-ink) 4.2%, var(--surface));
+  --surface-active: color-mix(in srgb, var(--base-ink) 7.5%, var(--surface));
+  --overlay: #ffffff;
+  --surface-border: #e3e8ef;
+  --surface-border-muted: color-mix(
+    in srgb,
+    var(--surface-border) 72%,
+    transparent
+  );
+  --row-border: #edf1f6;
+  --border-strong: #cfd8e3;
+  --border-dashed: #c8d2df;
+  --input: #dce3ec;
+  --backdrop: rgba(15, 23, 42, 0.42);
+  --tooltip-bg: #1a1f33;
+  --tooltip-fg: #ffffff;
+
+  --foreground: var(--g-900);
+  --foreground-strong: var(--g-800);
+  --foreground-secondary: var(--g-700);
+  --foreground-tertiary: var(--g-600);
+  --foreground-muted: var(--g-500);
+  --foreground-disabled: var(--g-400);
+
+  /* ---------- 10. 品牌主色（默认 #377DFF，支持 7 预设切换） ---------- */
+  --primary: #377dff;
+  --primary-light-1: color-mix(in srgb, var(--primary) 90%, var(--surface));
+  --primary-light-2: color-mix(in srgb, var(--primary) 80%, var(--surface));
+  --primary-light-3: color-mix(in srgb, var(--primary) 70%, var(--surface));
+  --primary-light-4: color-mix(in srgb, var(--primary) 60%, var(--surface));
+  --primary-light-5: color-mix(in srgb, var(--primary) 50%, var(--surface));
+  --primary-light-6: color-mix(in srgb, var(--primary) 40%, var(--surface));
+  --primary-light-7: color-mix(in srgb, var(--primary) 28%, var(--surface));
+  --primary-light-8: color-mix(in srgb, var(--primary) 18%, var(--surface));
+  --primary-light-9: color-mix(in srgb, var(--primary) 11%, var(--surface));
+  --primary-hover: color-mix(in srgb, var(--primary) 88%, #000000);
+  --primary-active: color-mix(in srgb, var(--primary) 78%, #000000);
+  --primary-foreground: #ffffff;
+  --primary-subtle: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  --primary-row: color-mix(in srgb, var(--primary) 7%, var(--surface));
+  --primary-soft: color-mix(in srgb, var(--primary) 10%, transparent);
+  --ring: color-mix(in srgb, var(--primary) 28%, transparent);
+
+  /* 侧栏令牌 */
+  --menu-bg: var(--surface);
+  --menu-fg: var(--g-700);
+  --menu-icon: color-mix(in srgb, var(--base-ink) 56%, var(--surface));
+  --menu-hover: color-mix(in srgb, var(--base-ink) 4.8%, var(--surface));
+  --menu-active-bg: color-mix(in srgb, var(--primary) 10%, var(--surface));
+  --menu-active-border: color-mix(in srgb, var(--primary) 18%, transparent);
+  --menu-active-fg: var(--primary);
+  --menu-group: var(--g-500);
+  --menu-border: var(--surface-border);
+
+  /* ---------- 11. 语义四色 ---------- */
+  --success: #00b98b;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --info: #0ea5e9;
+  --success-fg: color-mix(in srgb, var(--success) 84%, #022c22);
+  --warning-fg: color-mix(in srgb, var(--warning) 84%, #451a03);
+  --danger-fg: color-mix(in srgb, var(--danger) 88%, #450a0a);
+  --info-fg: color-mix(in srgb, var(--info) 86%, #082f49);
+  --success-bg: color-mix(in srgb, var(--success) 11%, var(--surface));
+  --warning-bg: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  --danger-bg: color-mix(in srgb, var(--danger) 11%, var(--surface));
+  --info-bg: color-mix(in srgb, var(--info) 11%, var(--surface));
+  --success-border: color-mix(in srgb, var(--success) 30%, transparent);
+  --warning-border: color-mix(in srgb, var(--warning) 32%, transparent);
+  --danger-border: color-mix(in srgb, var(--danger) 30%, transparent);
+  --info-border: color-mix(in srgb, var(--info) 30%, transparent);
+  --success-track: color-mix(in srgb, var(--success) 16%, var(--surface));
+  --warning-track: color-mix(in srgb, var(--warning) 18%, var(--surface));
+  --danger-track: color-mix(in srgb, var(--danger) 16%, var(--surface));
+
+  /* ---------- 12. Recharts 图表色板 ---------- */
+  --chart-1: var(--primary);
+  --chart-2: #14deba;
+  --chart-3: #ffaf20;
+  --chart-4: #4abeff;
+  --chart-5: #fa8a6c;
+  --chart-grid: #eaeef3;
+  --chart-axis: var(--g-500);
+  --chart-tooltip-bg: rgba(255, 255, 255, 0.96);
+  --chart-tooltip-border: var(--surface-border);
+
+  /* ---------- 13. 盒子阴影 ---------- */
+  --shadow-card: 0 1px 2px 0 rgba(15, 23, 42, 0.03);
+  --shadow-card-hover: 0 6px 18px -6px rgba(15, 23, 42, 0.09),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04);
+  --shadow-card-elevated: 0 2px 8px -2px rgba(15, 23, 42, 0.07),
+    0 1px 3px 0 rgba(15, 23, 42, 0.04);
+  --shadow-dropdown: 0 12px 28px -6px rgba(15, 23, 42, 0.12),
+    0 4px 10px -3px rgba(15, 23, 42, 0.06);
+  --shadow-message: 0 6px 16px rgba(15, 23, 42, 0.08),
+    0 3px 6px -4px rgba(15, 23, 42, 0.12),
+    0 9px 28px 8px rgba(15, 23, 42, 0.05);
+  --shadow-dialog: 0 20px 44px -12px rgba(15, 23, 42, 0.2),
+    0 4px 12px -4px rgba(15, 23, 42, 0.08);
+  --shadow-bulk: 0 14px 34px -8px rgba(15, 23, 42, 0.22),
+    0 2px 8px -2px rgba(15, 23, 42, 0.1);
+
+  /* ---------- 14. Shadcn UI 语义变量桥接 ---------- */
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--overlay);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--surface-muted);
+  --secondary-foreground: var(--foreground-secondary);
+  --muted: var(--surface-muted);
+  --muted-foreground: var(--foreground-tertiary);
+  --accent: var(--surface-hover);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--danger);
+  --destructive-foreground: #ffffff;
+  --border: var(--surface-border);
+  --sidebar: var(--menu-bg);
+  --sidebar-foreground: var(--menu-fg);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(0.948 0.005 265);
-  --sidebar-accent-foreground: oklch(0.145 0.005 285);
-  --sidebar-border: oklch(0.922 0.005 265);
+  --sidebar-accent: var(--menu-hover);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--menu-border);
   --sidebar-ring: var(--ring);
+
+  color-scheme: light;
 }
 
-.dark {
-  --background: oklch(0.145 0.007 275);
-  --foreground: oklch(0.965 0.003 265);
-  --card: oklch(0.172 0.008 275);
-  --card-foreground: oklch(0.965 0.003 265);
-  --popover: oklch(0.192 0.010 275);
-  --popover-foreground: oklch(0.965 0.003 265);
-  --primary: oklch(0.965 0.003 265);
-  --primary-foreground: oklch(0.16 0.007 275);
-  --secondary: oklch(0.232 0.010 275);
-  --secondary-foreground: oklch(0.965 0.003 265);
-  --muted: oklch(0.222 0.009 275);
-  --muted-foreground: oklch(0.68 0.014 265);
-  --accent: oklch(0.242 0.011 275);
-  --accent-foreground: oklch(0.965 0.003 265);
-  --destructive: oklch(0.66 0.20 24);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 14%);
-  --ring: oklch(0.55 0.02 265);
+/* ---------- 暗色主题（同时兼容 .dark 与 [data-theme='dark']） ---------- */
+.dark,
+:root[data-theme='dark'] {
+  --background: #090b10;
+  --surface: #131620;
+  --base-ink: #e4e6ef;
 
-  --telemetry-ink: oklch(0.93 0.005 265);
-  --telemetry-blue: oklch(0.66 0.17 256);
-  --telemetry-emerald: oklch(0.69 0.16 160);
-  --telemetry-amber: oklch(0.78 0.15 76);
-  --telemetry-rose: oklch(0.67 0.20 22);
+  --surface-muted: #191d29;
+  --overlay: #1a1e2a;
+  --surface-border: rgba(255, 255, 255, 0.09);
+  --row-border: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-dashed: rgba(255, 255, 255, 0.18);
+  --input: rgba(255, 255, 255, 0.12);
+  --backdrop: rgba(0, 0, 0, 0.65);
+  --tooltip-bg: #262a36;
 
-  --sidebar: oklch(0.122 0.006 275);
-  --sidebar-foreground: oklch(0.86 0.008 265);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(0.212 0.010 275);
-  --sidebar-accent-foreground: oklch(0.97 0.003 265);
-  --sidebar-border: oklch(1 0 0 / 8%);
-  --sidebar-ring: var(--ring);
+  --primary-hover: color-mix(in srgb, var(--primary) 86%, #ffffff);
+  --primary-subtle: color-mix(in srgb, var(--primary) 18%, var(--surface));
+  --primary-row: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  --menu-active-bg: color-mix(in srgb, var(--primary) 18%, var(--surface));
+  --menu-active-border: color-mix(in srgb, var(--primary) 30%, transparent);
+
+  --success-fg: #2dd4aa;
+  --warning-fg: #fbbf24;
+  --danger-fg: #f87171;
+  --info-fg: #38bdf8;
+
+  --chart-grid: rgba(255, 255, 255, 0.08);
+  --chart-tooltip-bg: rgba(26, 29, 38, 0.96);
+
+  --shadow-card: none;
+  --shadow-card-hover: 0 8px 20px -6px rgba(0, 0, 0, 0.45);
+  --shadow-card-elevated: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-dropdown: 0 14px 32px rgba(0, 0, 0, 0.55);
+  --shadow-dialog: 0 24px 48px rgba(0, 0, 0, 0.65);
+  --shadow-bulk: 0 16px 36px rgba(0, 0, 0, 0.6);
+
+  color-scheme: dark;
 }
 
-/* Optional restrained Cobalt Accent preset for side-by-side preview comparison */
-:root[data-accent='cobalt'] {
-  --primary: oklch(0.51 0.195 258);
-  --primary-foreground: oklch(0.99 0 0);
-  --ring: oklch(0.51 0.195 258 / 35%);
-  --telemetry-ink: oklch(0.51 0.195 258);
+/* ---------- 独立深色侧栏 ---------- */
+:root[data-menu='dark'] {
+  --menu-bg: #12151f;
+  --menu-fg: #c2c8d8;
+  --menu-icon: #8f97ad;
+  --menu-hover: rgba(255, 255, 255, 0.06);
+  --menu-active-bg: color-mix(in srgb, var(--primary) 22%, #12151f);
+  --menu-active-border: color-mix(in srgb, var(--primary) 38%, transparent);
+  --menu-active-fg: #ffffff;
+  --menu-group: #737b92;
+  --menu-border: rgba(255, 255, 255, 0.07);
 }
 
-.dark[data-accent='cobalt'] {
-  --primary: oklch(0.63 0.18 256);
-  --primary-foreground: oklch(0.99 0 0);
-  --ring: oklch(0.63 0.18 256 / 40%);
-  --telemetry-ink: oklch(0.66 0.17 256);
+/* ---------- 盒子阴影模式 ---------- */
+:root[data-box='shadow'] {
+  --shadow-card: var(--shadow-card-elevated);
+}
+
+/* ---------- 容器宽度模式 ---------- */
+:root[data-container='boxed'] {
+  --content-max: 1200px;
+}
+
+/* ---------- 表格三档密度 ---------- */
+:root[data-density='compact'] {
+  --th-height: 36px;
+  --cell-py: 7px;
+  --cell-px: 12px;
+}
+:root[data-density='comfortable'] {
+  --th-height: 44px;
+  --cell-py: 16px;
+  --cell-px: 18px;
+}
+
+/* ---------- 动效归零降级 ---------- */
+:root[data-motion='off'] {
+  --duration-instant: 0ms;
+  --duration-fast: 0ms;
+  --duration-base: 0ms;
+  --duration-page: 0ms;
+  --duration-slow: 0ms;
+  --duration-countto: 0ms;
+  --duration-chart: 0ms;
+  --chart-stagger: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-instant: 0ms;
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-page: 0ms;
+    --duration-slow: 0ms;
+    --duration-countto: 0ms;
+    --duration-chart: 0ms;
+    --chart-stagger: 0ms;
+  }
 }
 
 @theme inline {
-  --font-inter: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC',
-    'Hiragino Sans GB', 'Microsoft YaHei UI', 'Segoe UI', sans-serif;
-  --font-manrope: 'Manrope', -apple-system, BlinkMacSystemFont, 'PingFang SC',
-    'Microsoft YaHei UI', sans-serif;
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-inter: var(--font-sans);
+  --font-manrope: var(--font-sans);
 
-  --radius-sm: calc(var(--radius) - 3px);
-  --radius-md: calc(var(--radius) - 1px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-control);
+  --radius-lg: var(--radius-card);
+  --radius-xl: var(--radius-card-lg);
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -118,6 +391,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);

@@ -1,527 +1,660 @@
 import { useMemo, useState } from 'react'
-import { Activity, RefreshCw, SlidersHorizontal, Zap } from 'lucide-react'
-import { toast } from 'sonner'
+import { zodResolver } from '@hookform/resolvers/zod'
+import { Activity, Plus, SlidersHorizontal } from 'lucide-react'
+import { useForm } from 'react-hook-form'
+import z from 'zod'
+import { appMessage, appNotify } from '@/lib/feedback'
+import { cn } from '@/lib/utils'
+import { type ModelChannelItem, useMockStore } from '@/mocks/mock-db'
 import { Main } from '@/components/layout/main'
 import { TopBar } from '@/components/layout/top-bar'
-import { BarList, CategoryBar, Tracker } from '@/components/telemetry'
+import { SecretCopy } from '@/components/secret-copy'
+import { Tracker } from '@/components/telemetry'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Sheet,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
-import { cn } from '@/lib/utils'
-import { type ModelChannelItem, useMockStore } from '@/mocks/mock-db'
 
-const SCENARIO_CONSUMPTION = [
-  {
-    key: 'seo-article',
-    name: 'SEO 官网深度文章批量生成',
-    sub: '平均 1,850 字/篇',
-    value: 482600,
-    formattedValue: '482.6k 点',
-  },
-  {
-    key: 'media-rewrite',
-    name: '14 自媒体平台差异化改写',
-    sub: '防同质化多版本分发',
-    value: 294100,
-    formattedValue: '294.1k 点',
-  },
-  {
-    key: 'kb-distill',
-    name: '企业私有知识库文档蒸馏',
-    sub: '产品手册问答抽取',
-    value: 118400,
-    formattedValue: '118.4k 点',
-  },
-  {
-    key: 'radar-brief',
-    name: '行业热点雷达选题提炼',
-    sub: '实时热榜聚类跟写',
-    value: 64800,
-    formattedValue: '64.8k 点',
-  },
-  {
-    key: 'title-combo',
-    name: '组合引擎长尾标题语义润色',
-    sub: '高频轻量请求',
-    value: 31500,
-    formattedValue: '31.5k 点',
-  },
+const SCENARIOS = [
+  { name: 'SEO 官网深度文章批量生成', baseK: 482.6 },
+  { name: '14 自媒体平台差异化改写', baseK: 294.1 },
+  { name: '企业私有知识库文档蒸馏', baseK: 118.4 },
+  { name: '行业热点雷达选题提炼', baseK: 64.8 },
 ]
 
-const FAILOVER_REASONS = [
-  {
-    key: '429',
-    name: 'HTTP 429 并发速率触顶 → 毫秒级切备路',
-    value: 142,
-    formattedValue: '142 次',
-  },
-  {
-    key: '502',
-    name: 'HTTP 502/504 上游网关抖动 → 自动重试成功',
-    value: 48,
-    formattedValue: '48 次',
-  },
-  {
-    key: 'timeout',
-    name: '首 Token 超过 8s 超时阈值 → 降级高速节点',
-    value: 27,
-    formattedValue: '27 次',
-  },
-  {
-    key: 'safety',
-    name: '内容安全策略拦截 → 幂等退回冻结算力',
-    value: 9,
-    formattedValue: '9 次',
-  },
+const FAILOVERS = [
+  { name: 'HTTP 429 并发速率触顶 → 毫秒级切备路', base: 142 },
+  { name: 'HTTP 502/504 上游网关抖动 → 自动重试成功', base: 48 },
+  { name: '首 Token 超过 8s 阈值 → 降级高速节点', base: 27 },
+  { name: '内容安全策略拦截 → 幂等退回冻结算力', base: 9 },
 ]
+
+const addChannelSchema = z.object({
+  name: z.string().trim().min(2, '请输入通道显示名称'),
+  provider: z.string().trim().min(2, '请输入服务商与接入节点'),
+  model: z.string().trim().min(2, '请输入上游模型标识'),
+  quota: z.number().min(100, '单日预算不得低于 ¥100'),
+  rpm: z.number().min(30, 'RPM 不得低于 30'),
+  apiKeyRaw: z.string().trim().min(8, '请输入不少于 8 位的 API Key'),
+})
+
+type AddChannelForm = z.infer<typeof addChannelSchema>
 
 export function AiModels() {
   const channels = useMockStore((s) => s.channels)
   const toggleChannel = useMockStore((s) => s.toggleChannel)
-  const updateChannelQuota = useMockStore((s) => s.updateChannelQuota)
+  const updateChannelConfig = useMockStore((s) => s.updateChannelConfig)
+  const addChannel = useMockStore((s) => s.addChannel)
 
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [quotaInput, setQuotaInput] = useState<string>('800')
+  const [windowMode, setWindowMode] = useState<'1d' | '7d'>('1d')
+  const [editingChannel, setEditingChannel] =
+    useState<ModelChannelItem | null>(null)
+  const [quotaVal, setQuotaVal] = useState('1200')
+  const [rpmVal, setRpmVal] = useState('600')
+  const [coolingVal, setCoolingVal] = useState(false)
 
-  const selectedChannel = useMemo(
-    () => channels.find((c) => c.id === selectedId) ?? null,
-    [channels, selectedId]
-  )
+  const [addOpen, setAddOpen] = useState(false)
+
+  const addForm = useForm<AddChannelForm>({
+    resolver: zodResolver(addChannelSchema),
+    defaultValues: {
+      name: 'DeepSeek-R1 推理增强池',
+      provider: 'DeepSeek API · 华北备路',
+      model: 'deepseek-reasoner',
+      quota: 600,
+      rpm: 240,
+      apiKeyRaw: 'sk-ds-91f8a2c40e71b3158d4c',
+    },
+  })
 
   const summary = useMemo(() => {
-    let totalCalls = 0
-    let totalQuota = 0
-    let totalUsed = 0
-    let coolingReserve = 0
-    let weightedSuccess = 0
-
-    for (const ch of channels) {
-      totalCalls += ch.todayCalls
-      totalQuota += ch.dailyQuotaRmb
-      totalUsed += ch.usedTodayRmb
-      if (ch.cooling) coolingReserve += Math.max(0, ch.dailyQuotaRmb - ch.usedTodayRmb)
-      weightedSuccess += ch.successRate * ch.todayCalls
-    }
-
-    const avgSuccess =
-      totalCalls > 0 ? (weightedSuccess / totalCalls).toFixed(2) : '99.90'
-
+    const totalQuota = channels.reduce((s, c) => s + c.quota, 0)
+    const totalUsed = channels.reduce((s, c) => s + c.used, 0)
+    const coolingReserve = channels
+      .filter((c) => c.cooling)
+      .reduce((s, c) => s + Math.max(0, c.quota - c.used), 0)
+    const remain = Math.max(0, totalQuota - totalUsed - coolingReserve)
+    const totalCalls = channels.reduce((s, c) => s + c.calls, 0)
+    const onlineCount = channels.filter((c) => c.enabled).length
     return {
-      totalCalls,
-      totalQuota,
+      totalQuota: Math.max(1, totalQuota),
       totalUsed,
       coolingReserve,
-      remaining: Math.max(0, totalQuota - totalUsed - coolingReserve),
-      avgSuccess,
-      activeCount: channels.filter((c) => c.enabled).length,
+      remain,
+      totalCalls,
+      onlineCount,
     }
   }, [channels])
 
-  const handleOpenChannel = (ch: ModelChannelItem) => {
-    setSelectedId(ch.id)
-    setQuotaInput(String(ch.dailyQuotaRmb))
+  const mult = windowMode === '7d' ? 6.4 : 1
+
+  const openGovernance = (ch: ModelChannelItem) => {
+    setEditingChannel(ch)
+    setQuotaVal(String(ch.quota))
+    setRpmVal(String(ch.rpm))
+    setCoolingVal(ch.cooling)
   }
 
-  const handleSaveQuota = (e: React.FormEvent) => {
+  const handleSaveChannel = (e: React.FormEvent) => {
     e.preventDefault()
-    if (!selectedChannel) return
-    const nextQuota = Math.max(50, Number(quotaInput) || 100)
-    updateChannelQuota(selectedChannel.id, nextQuota)
-    toast.success(
-      `已更新「${selectedChannel.name}」单日预算上限为 ¥${nextQuota.toLocaleString()}`
+    if (!editingChannel) return
+    const nextQuota = Math.max(100, Number(quotaVal) || editingChannel.quota)
+    const nextRpm = Math.max(30, Number(rpmVal) || editingChannel.rpm)
+    updateChannelConfig(editingChannel.id, {
+      quota: nextQuota,
+      rpm: nextRpm,
+      cooling: coolingVal,
+    })
+    appNotify.success(
+      `已更新「${editingChannel.name}」治理配额`,
+      `日预算上限 ¥${nextQuota.toLocaleString('zh-CN')} · RPM ${nextRpm}`
     )
-    setSelectedId(null)
+    setEditingChannel(null)
+  }
+
+  const onSubmitAdd = (values: AddChannelForm) => {
+    addChannel(values)
+    setAddOpen(false)
+    appNotify.success(
+      `已接入「${values.name}」`,
+      'API 密钥已按 AES-256-GCM 密文入库并加入调度权重'
+    )
   }
 
   return (
     <>
       <TopBar section='核心工作台' title='大模型通道池' />
 
-      <Main className='flex flex-1 flex-col gap-5'>
-        <div className='flex flex-wrap items-end justify-between gap-3'>
-          <div>
-            <h1 className='text-lg font-semibold tracking-tight'>
-              大模型资源池与分时健康遥测
-            </h1>
-            <p className='text-xs text-muted-foreground'>
-              统一调度平台共享 API 凭据池、单日预算熔断水位、24 小时分时可用率与主备自动故障转移。
-            </p>
-          </div>
-          <Button
-            variant='outline'
-            size='sm'
-            className='h-8 text-xs'
-            onClick={() =>
-              toast.success('已完成全部启用通道心跳探活，主干节点响应正常')
-            }
-          >
-            <RefreshCw className='me-1.5 size-3.5' />
-            全量通道探活
-          </Button>
-        </div>
-
-        {/* 顶部 3 卡遥测摘要 */}
-        <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-12'>
-          <Card className='gap-2 py-4 shadow-2xs lg:col-span-3'>
-            <CardHeader className='flex flex-row items-center justify-between px-4 pb-0'>
-              <span className='text-xs text-muted-foreground'>
-                今日全平台调度总请求
+      <Main>
+        {/* 独立顶卡：融合全局预算水位与巡检/接入动作，零悬空裸标题 */}
+        <Card className='p-5'>
+          <div className='mb-3 flex flex-wrap items-center justify-between gap-2.5'>
+            <div className='flex flex-wrap items-center gap-2.5'>
+              <h1 className='text-card-title text-[var(--foreground-strong)]'>
+                共享池单日预算水位
+              </h1>
+              <Badge variant='success'>{summary.onlineCount} 路在线</Badge>
+              <span className='text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                今日调度{' '}
+                <b className='font-mono font-medium text-[var(--foreground-strong)]'>
+                  {summary.totalCalls.toLocaleString('zh-CN')}
+                </b>{' '}
+                次 · 成功率{' '}
+                <b className='font-medium text-[var(--success-fg)]'>99.58%</b>
               </span>
-              <Zap className='size-3.5 text-muted-foreground' />
-            </CardHeader>
-            <CardContent className='px-4'>
-              <div className='font-mono text-2xl font-semibold tracking-tight tabular-nums'>
-                {summary.totalCalls.toLocaleString()}
-              </div>
-              <div className='mt-1 text-[11px] text-muted-foreground'>
-                在线承接通道 {summary.activeCount} / {channels.length} 条
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className='gap-2 py-4 shadow-2xs lg:col-span-3'>
-            <CardHeader className='flex flex-row items-center justify-between px-4 pb-0'>
-              <span className='text-xs text-muted-foreground'>
-                24h 加权请求成功率
-              </span>
-              <Activity className='size-3.5 text-muted-foreground' />
-            </CardHeader>
-            <CardContent className='px-4'>
-              <div className='font-mono text-2xl font-semibold tracking-tight tabular-nums'>
-                {summary.avgSuccess}%
-              </div>
-              <div className='mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground'>
-                <span className='size-1.5 rounded-full bg-emerald-500' />
-                <span>主备自动降级已吸收 217 次瞬时波动</span>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className='gap-2.5 py-4 shadow-2xs lg:col-span-6'>
-            <CardHeader className='flex flex-row items-baseline justify-between px-4 pb-0'>
-              <span className='text-xs text-muted-foreground'>
-                平台共享凭据池今日预算水位（自动熔断保护）
-              </span>
-              <span className='font-mono text-xs font-semibold tabular-nums'>
-                ¥{summary.totalUsed.toFixed(0)} / ¥{summary.totalQuota}
-              </span>
-            </CardHeader>
-            <CardContent className='px-4'>
-              <CategoryBar
-                segments={[
-                  {
-                    key: 'used',
-                    label: '今日已消耗 (¥)',
-                    value: Math.round(summary.totalUsed),
-                    tone: 'ink',
-                  },
-                  {
-                    key: 'cooling',
-                    label: '限流冷却预留 (¥)',
-                    value: Math.round(summary.coolingReserve),
-                    tone: 'amber',
-                  },
-                  {
-                    key: 'free',
-                    label: '剩余可用额度 (¥)',
-                    value: Math.round(summary.remaining),
-                    tone: 'muted',
-                  },
-                ]}
-              />
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* 通道池列表 + 24h Tracker */}
-        <Card className='gap-0 overflow-hidden py-0 shadow-2xs'>
-          <CardHeader className='border-b border-border/80 bg-muted/25 px-5 py-3.5'>
-            <div className='flex flex-wrap items-center justify-between gap-2'>
-              <CardTitle className='text-sm font-semibold'>
-                上游模型通道矩阵与 24 小时分时健康度
-              </CardTitle>
-              <div className='flex items-center gap-3 text-[11px] text-muted-foreground'>
-                <span className='inline-flex items-center gap-1'>
-                  <span className='size-2 rounded-[2px] bg-emerald-500' />
-                  健康
-                </span>
-                <span className='inline-flex items-center gap-1'>
-                  <span className='size-2 rounded-[2px] bg-amber-500' />
-                  高延迟/限流
-                </span>
-                <span className='inline-flex items-center gap-1'>
-                  <span className='size-2 rounded-[2px] bg-rose-500' />
-                  熔断切换
-                </span>
-              </div>
             </div>
-          </CardHeader>
 
-          <CardContent className='divide-y divide-border/70 p-0'>
-            {channels.map((ch) => {
-              const usagePct = Math.min(
-                100,
-                Math.round((ch.usedTodayRmb / Math.max(1, ch.dailyQuotaRmb)) * 100)
-              )
-              return (
-                <div
-                  key={ch.id}
-                  className={cn(
-                    'grid grid-cols-1 items-center gap-4 px-5 py-4 transition-colors lg:grid-cols-12',
-                    !ch.enabled && 'bg-muted/20 opacity-70'
-                  )}
-                >
-                  {/* 左侧：通道身份与定价 */}
-                  <div className='space-y-1 lg:col-span-4'>
-                    <div className='flex flex-wrap items-center gap-2'>
-                      <span
-                        className={cn(
-                          'size-2 shrink-0 rounded-full',
-                          !ch.enabled
-                            ? 'bg-zinc-400'
-                            : ch.cooling
-                              ? 'bg-amber-500'
-                              : 'bg-emerald-500'
-                        )}
-                      />
-                      <span className='text-sm font-semibold'>{ch.name}</span>
-                      <Badge
-                        variant='outline'
-                        className='h-5 rounded px-1.5 text-[10px] font-normal'
-                      >
-                        {ch.roleLabel}
-                      </Badge>
-                    </div>
-                    <div className='flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-muted-foreground'>
-                      <code className='font-mono text-foreground/85'>
-                        {ch.modelCode}
-                      </code>
-                      <span>·</span>
-                      <span>{ch.provider}</span>
-                    </div>
-                    <div className='font-mono text-[11px] text-muted-foreground tabular-nums'>
-                      成本：输入 ¥{ch.inputPriceRmb.toFixed(1)} / 输出 ¥
-                      {ch.outputPriceRmb.toFixed(1)}（每百万 Token）
-                    </div>
-                  </div>
+            <div className='flex items-center gap-2'>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={() =>
+                  appMessage.success(
+                    '全量探针巡检正常 · 平均首字延迟 1.18s'
+                  )
+                }
+              >
+                <Activity className='size-3.5' />
+                健康巡检
+              </Button>
+              <Button
+                type='button'
+                size='sm'
+                onClick={() => setAddOpen(true)}
+              >
+                <Plus className='size-3.5' />
+                接入通道
+              </Button>
+            </div>
+          </div>
 
-                  {/* 中间：24h Tracker 分时健康度 */}
-                  <div className='space-y-1.5 lg:col-span-5'>
-                    <div className='flex items-center justify-between text-[11px] text-muted-foreground tabular-nums'>
-                      <span>
-                        今日调用{' '}
-                        <strong className='font-mono font-medium text-foreground'>
-                          {ch.todayCalls.toLocaleString()}
-                        </strong>{' '}
-                        次 · 平均首字{' '}
-                        <strong className='font-mono font-medium text-foreground'>
-                          {ch.avgLatencyMs}ms
-                        </strong>
-                      </span>
-                      <span className='font-mono font-medium text-foreground'>
-                        {ch.successRate.toFixed(2)}%
-                      </span>
-                    </div>
-                    <Tracker data={ch.slots24h} className='h-5' />
-                  </div>
+          <div className='flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-[var(--g-200)]'>
+            <div
+              style={{
+                width: `${((summary.totalUsed / summary.totalQuota) * 100).toFixed(1)}%`,
+              }}
+              className='h-full bg-primary transition-all duration-300'
+            />
+            <div
+              style={{
+                width: `${((summary.coolingReserve / summary.totalQuota) * 100).toFixed(1)}%`,
+              }}
+              className='h-full bg-[var(--warning)] transition-all duration-300'
+            />
+          </div>
 
-                  {/* 右侧：日预算水位 + 开关 + 抽屉 */}
-                  <div className='flex items-center justify-between gap-4 lg:col-span-3 lg:justify-end'>
-                    <div className='min-w-[112px] text-end'>
-                      <div className='font-mono text-xs font-medium tabular-nums'>
-                        ¥{ch.usedTodayRmb.toFixed(0)}{' '}
-                        <span className='text-muted-foreground'>
-                          / ¥{ch.dailyQuotaRmb}
-                        </span>
-                      </div>
-                      <div className='mt-1 h-1.5 w-full overflow-hidden rounded-full bg-muted'>
-                        <div
-                          style={{ width: `${usagePct}%` }}
-                          className={cn(
-                            'h-full rounded-full transition-all',
-                            usagePct >= 85 ? 'bg-amber-500' : 'bg-foreground'
-                          )}
-                        />
-                      </div>
-                    </div>
-
-                    <Switch
-                      checked={ch.enabled}
-                      onCheckedChange={() => {
-                        toggleChannel(ch.id)
-                        toast.success(
-                          ch.enabled
-                            ? `已将「${ch.name}」切出在线流量池`
-                            : `已将「${ch.name}」重新并入在线流量池`
-                        )
-                      }}
-                      aria-label={`切换 ${ch.name} 启用状态`}
-                    />
-
-                    <Button
-                      variant='outline'
-                      size='sm'
-                      className='h-8 px-2.5 text-xs'
-                      onClick={() => handleOpenChannel(ch)}
-                    >
-                      <SlidersHorizontal className='me-1 size-3.5' />
-                      治理
-                    </Button>
-                  </div>
-                </div>
-              )
-            })}
-          </CardContent>
+          <div className='mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+            <span className='inline-flex items-center gap-1.5'>
+              <i className='size-2 rounded-[2px] bg-primary' />
+              已消耗 ¥{summary.totalUsed.toLocaleString('zh-CN')}
+            </span>
+            <span className='inline-flex items-center gap-1.5'>
+              <i className='size-2 rounded-[2px] bg-[var(--warning)]' />
+              备路冷却预留 ¥{summary.coolingReserve.toLocaleString('zh-CN')}
+            </span>
+            <span className='inline-flex items-center gap-1.5'>
+              <i className='size-2 rounded-[2px] bg-[var(--g-300)]' />
+              剩余可用 ¥{summary.remain.toLocaleString('zh-CN')} / 总预算 ¥
+              {summary.totalQuota.toLocaleString('zh-CN')}
+            </span>
+          </div>
         </Card>
 
-        {/* 底部双栏归因 */}
-        <div className='grid grid-cols-1 gap-4 lg:grid-cols-2'>
-          <Card className='gap-3 py-4 shadow-2xs'>
-            <CardHeader className='px-5 pb-0'>
-              <CardTitle className='text-sm font-semibold'>
-                各业务场景今日算力消耗分布
-              </CardTitle>
-            </CardHeader>
-            <CardContent className='px-5'>
-              <BarList data={SCENARIO_CONSUMPTION} />
-            </CardContent>
+        {/* 中部 2×2 通道治理卡片网格 */}
+        <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-2'>
+          {channels.map((ch) => {
+            const pct = Math.min(
+              100,
+              Math.round((ch.used / Math.max(1, ch.quota)) * 100)
+            )
+            return (
+              <Card
+                key={ch.id}
+                className={cn(
+                  'gap-3 p-5 transition-[border-color,box-shadow,transform] duration-150 hover:-translate-y-px hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-card-hover)]',
+                  !ch.enabled && 'opacity-72'
+                )}
+              >
+                <div className='flex items-start justify-between gap-3'>
+                  <div className='min-w-0 flex-1'>
+                    <div className='flex flex-wrap items-center gap-2'>
+                      <span className='truncate text-[15px] font-medium text-[var(--foreground-strong)]'>
+                        {ch.name}
+                      </span>
+                      {!ch.enabled ? (
+                        <Badge variant='neutral'>已停用</Badge>
+                      ) : ch.cooling ? (
+                        <Badge variant='info'>冷却备路</Badge>
+                      ) : pct >= 80 ? (
+                        <Badge variant='danger'>预算预警</Badge>
+                      ) : (
+                        <Badge variant='success'>主力负载</Badge>
+                      )}
+                    </div>
+                    <div className='mt-0.5 text-xs text-[var(--foreground-tertiary)]'>
+                      {ch.provider} ·{' '}
+                      <span className='font-mono'>{ch.model}</span>
+                    </div>
+                  </div>
+
+                  <Switch
+                    checked={ch.enabled}
+                    onCheckedChange={() => {
+                      const willEnable = !ch.enabled
+                      toggleChannel(ch.id)
+                      if (willEnable) {
+                        appNotify.success(
+                          `已启用「${ch.name}」`,
+                          '已重新加入在线调度权重'
+                        )
+                      } else {
+                        appNotify.info(
+                          `已切出「${ch.name}」`,
+                          '流量已平滑摘除至同级通道'
+                        )
+                      }
+                    }}
+                    aria-label={`启停 ${ch.name}`}
+                  />
+                </div>
+
+                {/* 3 列浅底指标槽 */}
+                <div className='grid grid-cols-3 gap-3 rounded-[8px] bg-[var(--surface-muted)] px-3 py-2'>
+                  <div>
+                    <div className='text-xs text-[var(--foreground-muted)]'>
+                      今日调用
+                    </div>
+                    <div className='font-mono text-sm font-medium text-foreground tabular-nums'>
+                      {ch.calls.toLocaleString('zh-CN')}
+                    </div>
+                  </div>
+                  <div>
+                    <div className='text-xs text-[var(--foreground-muted)]'>
+                      24h 成功率
+                    </div>
+                    <div
+                      className={cn(
+                        'font-mono text-sm font-medium tabular-nums',
+                        ch.rate >= 99.5
+                          ? 'text-[var(--success-fg)]'
+                          : 'text-foreground'
+                      )}
+                    >
+                      {ch.rate}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className='text-xs text-[var(--foreground-muted)]'>
+                      首字延迟 / RPM
+                    </div>
+                    <div className='font-mono text-sm font-medium text-foreground tabular-nums'>
+                      {ch.latency} · {ch.rpm}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className='mb-1.5 flex items-center justify-between text-xs text-[var(--foreground-tertiary)]'>
+                    <span>24h 分时探针</span>
+                    <span className='font-mono tabular-nums'>
+                      ¥{ch.used.toLocaleString('zh-CN')} / ¥
+                      {ch.quota.toLocaleString('zh-CN')} ({pct}%)
+                    </span>
+                  </div>
+                  <Tracker data={ch.slots24h} />
+                </div>
+
+                <div className='flex items-center gap-3'>
+                  <div className='h-[5px] flex-1 overflow-hidden rounded-full bg-[var(--g-200)]'>
+                    <div
+                      style={{ width: `${pct}%` }}
+                      className={cn(
+                        'h-full rounded-full transition-all duration-300',
+                        pct >= 80
+                          ? 'bg-[var(--danger)]'
+                          : pct >= 60
+                            ? 'bg-[var(--warning)]'
+                            : 'bg-primary'
+                      )}
+                    />
+                  </div>
+                  <Button
+                    type='button'
+                    variant='outline'
+                    size='xs'
+                    onClick={() => openGovernance(ch)}
+                  >
+                    <SlidersHorizontal className='size-3.5' />
+                    限额治理
+                  </Button>
+                </div>
+              </Card>
+            )
+          })}
+        </div>
+
+        {/* 底部双栏：算力场景消耗 & 自动容灾归因 */}
+        <div className='grid grid-cols-1 gap-3.5 lg:grid-cols-2'>
+          <Card className='p-5'>
+            <div className='flex items-center justify-between gap-2'>
+              <h2 className='text-card-title text-[var(--foreground-strong)]'>
+                算力场景消耗
+              </h2>
+              <div className='inline-flex h-7 items-center rounded-[8px] border border-[var(--surface-border)] bg-[var(--surface-muted)] p-0.5'>
+                {(
+                  [
+                    ['1d', '今日'],
+                    ['7d', '近 7 日'],
+                  ] as const
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type='button'
+                    aria-pressed={windowMode === val}
+                    onClick={() => setWindowMode(val)}
+                    className={cn(
+                      'h-full rounded-[6px] px-2.5 text-xs transition-colors',
+                      windowMode === val
+                        ? 'bg-[var(--surface)] font-medium text-foreground shadow-[0_1px_2px_rgba(15,23,42,0.07)]'
+                        : 'text-[var(--foreground-tertiary)] hover:text-foreground'
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div
+              key={`sc-${windowMode}`}
+              className='gf-tab-enter-right mt-3.5 space-y-2.5'
+            >
+              {SCENARIOS.map((sc) => (
+                <div key={sc.name} className='space-y-1.5'>
+                  <div className='flex items-baseline justify-between text-[13px]'>
+                    <span className='text-[var(--foreground-strong)]'>
+                      {sc.name}
+                    </span>
+                    <span className='font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                      {(sc.baseK * mult).toFixed(1)}k 点
+                    </span>
+                  </div>
+                  <div className='h-[5px] w-full overflow-hidden rounded-full bg-[var(--g-200)]'>
+                    <div
+                      style={{
+                        width: `${((sc.baseK / 482.6) * 100).toFixed(1)}%`,
+                      }}
+                      className='h-full rounded-full bg-primary'
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
           </Card>
 
-          <Card className='gap-3 py-4 shadow-2xs'>
-            <CardHeader className='px-5 pb-0'>
-              <CardTitle className='text-sm font-semibold'>
-                近 24 小时上游波动与自动降级归因
-              </CardTitle>
-            </CardHeader>
-            <CardContent className='px-5'>
-              <BarList data={FAILOVER_REASONS} />
-            </CardContent>
+          <Card className='p-5'>
+            <div className='flex items-center justify-between gap-2'>
+              <h2 className='text-card-title text-[var(--foreground-strong)]'>
+                自动容灾与降级归因
+              </h2>
+              <Badge variant='neutral' className='tabular-nums'>
+                {Math.round(226 * mult)} 次自愈
+              </Badge>
+            </div>
+
+            <div
+              key={`fo-${windowMode}`}
+              className='gf-tab-enter-right mt-3.5 space-y-2.5'
+            >
+              {FAILOVERS.map((fo) => (
+                <div key={fo.name} className='space-y-1.5'>
+                  <div className='flex items-baseline justify-between text-[13px]'>
+                    <span className='text-[var(--foreground-strong)]'>
+                      {fo.name}
+                    </span>
+                    <span className='font-mono text-xs text-[var(--foreground-tertiary)] tabular-nums'>
+                      {Math.round(fo.base * mult)} 次
+                    </span>
+                  </div>
+                  <div className='h-[5px] w-full overflow-hidden rounded-full bg-[var(--g-200)]'>
+                    <div
+                      style={{
+                        width: `${((fo.base / 142) * 100).toFixed(1)}%`,
+                      }}
+                      className='h-full rounded-full bg-[var(--warning)]'
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
           </Card>
         </div>
       </Main>
 
-      {/* 单通道配额与调用抽屉 */}
+      {/* 单通道限额治理 360px Sheet */}
       <Sheet
-        open={!!selectedChannel}
-        onOpenChange={(open) => !open && setSelectedId(null)}
+        open={!!editingChannel}
+        onOpenChange={(open) => !open && setEditingChannel(null)}
       >
-        <SheetContent className='sm:max-w-[460px]'>
-          {selectedChannel && (
+        <SheetContent size='md' className='flex flex-col'>
+          {editingChannel && (
             <>
-              <SheetHeader className='text-start'>
-                <SheetTitle className='text-base font-semibold'>
-                  {selectedChannel.name} · 通道参数治理
-                </SheetTitle>
-                <SheetDescription className='text-xs'>
-                  模型标识：<code className='font-mono'>{selectedChannel.modelCode}</code> ·
-                  密钥采用 AES-256-GCM 密文存储，前端仅支持覆写与限额治理。
+              <SheetHeader>
+                <SheetTitle>通道限额与权重治理</SheetTitle>
+                <SheetDescription className='font-mono'>
+                  {editingChannel.model}
                 </SheetDescription>
               </SheetHeader>
 
-              <form onSubmit={handleSaveQuota} className='mt-6 space-y-5 px-4'>
-                <div className='rounded-lg border border-border/80 bg-muted/25 p-3.5 text-xs'>
-                  <div className='flex justify-between'>
-                    <span className='text-muted-foreground'>今日累计消耗</span>
-                    <span className='font-mono font-semibold tabular-nums'>
-                      ¥{selectedChannel.usedTodayRmb.toFixed(2)}
-                    </span>
-                  </div>
-                  <div className='mt-1.5 flex justify-between'>
-                    <span className='text-muted-foreground'>平均首字延迟</span>
-                    <span className='font-mono tabular-nums'>
-                      {selectedChannel.avgLatencyMs} ms
-                    </span>
-                  </div>
-                  <div className='mt-1.5 flex justify-between'>
-                    <span className='text-muted-foreground'>API 密钥掩码</span>
-                    <span className='font-mono'>sk-getfa-••••••••9f4a</span>
+              <form
+                id='ch-gov-form'
+                onSubmit={handleSaveChannel}
+                className='flex-1 space-y-4 overflow-y-auto p-5'
+              >
+                <div className='space-y-1.5'>
+                  <Label className='text-xs text-[var(--foreground-tertiary)]'>
+                    已入库凭据（默认脱敏 · D-02）
+                  </Label>
+                  <div>
+                    <SecretCopy
+                      value={editingChannel.apiKeyRaw}
+                      maskedValue={editingChannel.apiKeyMasked}
+                    />
                   </div>
                 </div>
 
                 <div className='space-y-1.5'>
-                  <Label htmlFor='daily-quota' className='text-xs'>
-                    单日自动熔断预算上限（元 / RMB）
+                  <Label
+                    htmlFor='ch-quota'
+                    className='text-[13px] font-normal text-[var(--foreground-secondary)]'
+                  >
+                    单日预算上限 (RMB ¥)
                   </Label>
                   <Input
-                    id='daily-quota'
+                    id='ch-quota'
                     type='number'
-                    min={50}
-                    step={50}
-                    value={quotaInput}
-                    onChange={(e) => setQuotaInput(e.target.value)}
-                    className='h-9 font-mono text-sm tabular-nums'
+                    min={100}
+                    value={quotaVal}
+                    onChange={(e) => setQuotaVal(e.target.value)}
+                    className='font-mono tabular-nums'
                   />
-                  <p className='text-[11px] text-muted-foreground'>
-                    达到该金额阈值后网关自动将该通道置为冷却态，新请求无缝切往同级备路。
+                  <p className='text-xs text-[var(--foreground-tertiary)]'>
+                    达到 85% 触发告警，达到 100% 自动熔断切流至备路
                   </p>
                 </div>
 
-                <div className='space-y-2'>
-                  <Label className='text-xs'>最近 3 笔网关调度采样</Label>
-                  <div className='divide-y divide-border/70 rounded-lg border border-border/80 text-[11px]'>
-                    {[
-                      {
-                        time: '22:18:42',
-                        tenant: '@hengtai_mfg',
-                        tokens: '2,410 tok',
-                        ms: `${selectedChannel.avgLatencyMs - 40}ms`,
-                      },
-                      {
-                        time: '22:17:19',
-                        tenant: '@huahang_cargo',
-                        tokens: '3,180 tok',
-                        ms: `${selectedChannel.avgLatencyMs + 25}ms`,
-                      },
-                      {
-                        time: '22:15:04',
-                        tenant: '@beian_beauty',
-                        tokens: '1,920 tok',
-                        ms: `${selectedChannel.avgLatencyMs - 12}ms`,
-                      },
-                    ].map((row) => (
-                      <div
-                        key={row.time}
-                        className='flex items-center justify-between px-3 py-2 font-mono tabular-nums'
-                      >
-                        <span className='text-muted-foreground'>{row.time}</span>
-                        <span>{row.tenant}</span>
-                        <span>{row.tokens}</span>
-                        <span className='text-emerald-600 dark:text-emerald-400'>
-                          200 · {row.ms}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                <div className='space-y-1.5'>
+                  <Label
+                    htmlFor='ch-rpm'
+                    className='text-[13px] font-normal text-[var(--foreground-secondary)]'
+                  >
+                    并发速率上限 (RPM)
+                  </Label>
+                  <Input
+                    id='ch-rpm'
+                    type='number'
+                    min={30}
+                    value={rpmVal}
+                    onChange={(e) => setRpmVal(e.target.value)}
+                    className='font-mono tabular-nums'
+                  />
                 </div>
 
-                <div className='flex justify-end gap-2 pt-2'>
-                  <Button
-                    type='button'
-                    variant='outline'
-                    size='sm'
-                    onClick={() => setSelectedId(null)}
-                  >
-                    关闭
-                  </Button>
-                  <Button type='submit' size='sm'>
-                    保存熔断限额
-                  </Button>
+                <div className='flex items-center justify-between gap-3 border-t border-[var(--surface-border)] pt-3.5 text-[13px] text-[var(--foreground-secondary)]'>
+                  <span>冷却备路模式（仅主池限流时接管）</span>
+                  <Switch
+                    checked={coolingVal}
+                    onCheckedChange={setCoolingVal}
+                  />
                 </div>
               </form>
+
+              <SheetFooter>
+                <Button
+                  type='button'
+                  variant='outline'
+                  size='sm'
+                  onClick={() => setEditingChannel(null)}
+                >
+                  取消
+                </Button>
+                <Button type='submit' form='ch-gov-form' size='sm'>
+                  保存配置
+                </Button>
+              </SheetFooter>
             </>
           )}
         </SheetContent>
       </Sheet>
+
+      {/* 接入新模型通道 Dialog */}
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent size='sm'>
+          <DialogHeader>
+            <DialogTitle>接入新大模型通道</DialogTitle>
+            <DialogDescription>
+              API 密钥入库后仅以 AES-256-GCM 密文落盘，严禁明文日志回显。
+            </DialogDescription>
+          </DialogHeader>
+
+          <form
+            onSubmit={addForm.handleSubmit(onSubmitAdd)}
+            className='space-y-3.5 pt-1'
+          >
+            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-start sm:gap-3'>
+              <Label className='pt-2 text-[13px] font-normal text-[var(--foreground-secondary)]'>
+                通道名称 <span className='text-[var(--danger-fg)]'>*</span>
+              </Label>
+              <div>
+                <Input
+                  {...addForm.register('name')}
+                  aria-invalid={!!addForm.formState.errors.name}
+                />
+                {addForm.formState.errors.name && (
+                  <p className='mt-1 text-xs text-[var(--danger-fg)]'>
+                    {addForm.formState.errors.name.message}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-start sm:gap-3'>
+              <Label className='pt-2 text-[13px] font-normal text-[var(--foreground-secondary)]'>
+                接入节点 <span className='text-[var(--danger-fg)]'>*</span>
+              </Label>
+              <div>
+                <Input
+                  {...addForm.register('provider')}
+                  aria-invalid={!!addForm.formState.errors.provider}
+                />
+              </div>
+            </div>
+
+            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-start sm:gap-3'>
+              <Label className='pt-2 text-[13px] font-normal text-[var(--foreground-secondary)]'>
+                模型标识 <span className='text-[var(--danger-fg)]'>*</span>
+              </Label>
+              <div>
+                <Input
+                  {...addForm.register('model')}
+                  className='font-mono'
+                  aria-invalid={!!addForm.formState.errors.model}
+                />
+              </div>
+            </div>
+
+            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-start sm:gap-3'>
+              <Label className='pt-2 text-[13px] font-normal text-[var(--foreground-secondary)]'>
+                API 密钥 <span className='text-[var(--danger-fg)]'>*</span>
+              </Label>
+              <div>
+                <Input
+                  type='password'
+                  {...addForm.register('apiKeyRaw')}
+                  className='font-mono'
+                  aria-invalid={!!addForm.formState.errors.apiKeyRaw}
+                />
+                {addForm.formState.errors.apiKeyRaw && (
+                  <p className='mt-1 text-xs text-[var(--danger-fg)]'>
+                    {addForm.formState.errors.apiKeyRaw.message}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className='grid grid-cols-1 gap-2 sm:grid-cols-[96px_minmax(0,1fr)] sm:items-start sm:gap-3'>
+              <Label className='pt-2 text-[13px] font-normal text-[var(--foreground-secondary)]'>
+                日预算 / RPM
+              </Label>
+              <div className='grid grid-cols-2 gap-2.5'>
+                <Input
+                  type='number'
+                  {...addForm.register('quota', { valueAsNumber: true })}
+                  className='font-mono tabular-nums'
+                />
+                <Input
+                  type='number'
+                  {...addForm.register('rpm', { valueAsNumber: true })}
+                  className='font-mono tabular-nums'
+                />
+              </div>
+            </div>
+
+            <DialogFooter className='border-t border-[var(--row-border)] pt-3.5'>
+              <Button
+                type='button'
+                variant='outline'
+                size='sm'
+                onClick={() => setAddOpen(false)}
+              >
+                取消
+              </Button>
+              <Button type='submit' size='sm'>
+                加密入库并启用
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

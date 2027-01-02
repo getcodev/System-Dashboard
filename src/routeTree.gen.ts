@@ -19,6 +19,8 @@ import { Route as errors503RouteImport } from './routes/(errors)/503'
 import { Route as AuthenticatedIndexRouteImport } from './routes/_authenticated/index'
 import { Route as AuthenticatedSettingsRouteRouteImport } from './routes/_authenticated/settings/route'
 import { Route as AuthenticatedAiModelsIndexRouteImport } from './routes/_authenticated/ai-models/index'
+import { Route as AuthenticatedApprovalsIndexRouteImport } from './routes/_authenticated/approvals/index'
+import { Route as AuthenticatedDesignSystemIndexRouteImport } from './routes/_authenticated/design-system/index'
 import { Route as AuthenticatedErrorsErrorRouteImport } from './routes/_authenticated/errors/$error'
 import { Route as AuthenticatedModuleSlugRouteImport } from './routes/_authenticated/module/$slug'
 import { Route as AuthenticatedSettingsIndexRouteImport } from './routes/_authenticated/settings/index'
@@ -77,6 +79,18 @@ const AuthenticatedAiModelsIndexRoute =
     path: '/ai-models/',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedApprovalsIndexRoute =
+  AuthenticatedApprovalsIndexRouteImport.update({
+    id: '/approvals/',
+    path: '/approvals/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedDesignSystemIndexRoute =
+  AuthenticatedDesignSystemIndexRouteImport.update({
+    id: '/design-system/',
+    path: '/design-system/',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedErrorsErrorRoute =
   AuthenticatedErrorsErrorRouteImport.update({
     id: '/errors/$error',
@@ -126,6 +140,8 @@ export interface FileRoutesByFullPath {
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/storage': typeof AuthenticatedSettingsStorageRoute
   '/ai-models/': typeof AuthenticatedAiModelsIndexRoute
+  '/approvals/': typeof AuthenticatedApprovalsIndexRoute
+  '/design-system/': typeof AuthenticatedDesignSystemIndexRoute
   '/settings/': typeof AuthenticatedSettingsIndexRoute
   '/users/': typeof AuthenticatedUsersIndexRoute
 }
@@ -142,6 +158,8 @@ export interface FileRoutesByTo {
   '/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/settings/storage': typeof AuthenticatedSettingsStorageRoute
   '/ai-models': typeof AuthenticatedAiModelsIndexRoute
+  '/approvals': typeof AuthenticatedApprovalsIndexRoute
+  '/design-system': typeof AuthenticatedDesignSystemIndexRoute
   '/settings': typeof AuthenticatedSettingsIndexRoute
   '/users': typeof AuthenticatedUsersIndexRoute
 }
@@ -161,6 +179,8 @@ export interface FileRoutesById {
   '/_authenticated/settings/appearance': typeof AuthenticatedSettingsAppearanceRoute
   '/_authenticated/settings/storage': typeof AuthenticatedSettingsStorageRoute
   '/_authenticated/ai-models/': typeof AuthenticatedAiModelsIndexRoute
+  '/_authenticated/approvals/': typeof AuthenticatedApprovalsIndexRoute
+  '/_authenticated/design-system/': typeof AuthenticatedDesignSystemIndexRoute
   '/_authenticated/settings/': typeof AuthenticatedSettingsIndexRoute
   '/_authenticated/users/': typeof AuthenticatedUsersIndexRoute
 }
@@ -180,6 +200,8 @@ export interface FileRouteTypes {
     | '/settings/appearance'
     | '/settings/storage'
     | '/ai-models/'
+    | '/approvals/'
+    | '/design-system/'
     | '/settings/'
     | '/users/'
   fileRoutesByTo: FileRoutesByTo
@@ -196,6 +218,8 @@ export interface FileRouteTypes {
     | '/settings/appearance'
     | '/settings/storage'
     | '/ai-models'
+    | '/approvals'
+    | '/design-system'
     | '/settings'
     | '/users'
   id:
@@ -214,6 +238,8 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/appearance'
     | '/_authenticated/settings/storage'
     | '/_authenticated/ai-models/'
+    | '/_authenticated/approvals/'
+    | '/_authenticated/design-system/'
     | '/_authenticated/settings/'
     | '/_authenticated/users/'
   fileRoutesById: FileRoutesById
@@ -300,6 +326,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAiModelsIndexRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/approvals/': {
+      id: '/_authenticated/approvals/'
+      path: '/approvals'
+      fullPath: '/approvals/'
+      preLoaderRoute: typeof AuthenticatedApprovalsIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/design-system/': {
+      id: '/_authenticated/design-system/'
+      path: '/design-system'
+      fullPath: '/design-system/'
+      preLoaderRoute: typeof AuthenticatedDesignSystemIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/errors/$error': {
       id: '/_authenticated/errors/$error'
       path: '/errors/$error'
@@ -369,6 +409,8 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedErrorsErrorRoute: typeof AuthenticatedErrorsErrorRoute
   AuthenticatedModuleSlugRoute: typeof AuthenticatedModuleSlugRoute
   AuthenticatedAiModelsIndexRoute: typeof AuthenticatedAiModelsIndexRoute
+  AuthenticatedApprovalsIndexRoute: typeof AuthenticatedApprovalsIndexRoute
+  AuthenticatedDesignSystemIndexRoute: typeof AuthenticatedDesignSystemIndexRoute
   AuthenticatedUsersIndexRoute: typeof AuthenticatedUsersIndexRoute
 }
 
@@ -378,6 +420,8 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedErrorsErrorRoute: AuthenticatedErrorsErrorRoute,
   AuthenticatedModuleSlugRoute: AuthenticatedModuleSlugRoute,
   AuthenticatedAiModelsIndexRoute: AuthenticatedAiModelsIndexRoute,
+  AuthenticatedApprovalsIndexRoute: AuthenticatedApprovalsIndexRoute,
+  AuthenticatedDesignSystemIndexRoute: AuthenticatedDesignSystemIndexRoute,
   AuthenticatedUsersIndexRoute: AuthenticatedUsersIndexRoute,
 }
 

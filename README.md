@@ -1,37 +1,34 @@
-# 星辰发（Getfa）总管理后台 UI 迭代设计预览仓 (`System-Dashboard`)
+# 星辰发（Getfa）总管理后台 v2 · Draft 3.6 生产级定稿仓 (`System-Dashboard`)
 
-> **定位说明**：本仓库为星辰发（Getfa）新一代总管理后台的**纯前端高仿真 UI 布局与视觉交互预览母版库**。用于在 **Antigravity 云端环境（Remote）** 与在线预览地址中快速微调视觉质感、栅格密度与交互细节；待视觉效果完全定稿后，再按页面无缝迁回主工程连接真实 NestJS API。
+> 本仓库为星辰发（Getfa）总管理后台 v2（**Draft 3.6 量化规范定稿版**）的 React 19 工程实现仓，支持在 **Antigravity 云端环境（Remote）** 与 GitHub Pages（`https://getcodev.github.io/System-Dashboard/`）实时预览和协同验收。
 
-## 一、核心技术栈
+## 一、技术栈与零造轮子架构原则
 
-- **前端底座**：`React 19` + `TypeScript` + `Vite`（默认端口 `:5285`）
-- **组件与骨架**：基于官方 [`satnaing/shadcn-admin`](https://github.com/satnaing/shadcn-admin) 定制（`Shadcn UI` / 统一 `radix-ui` + `Tailwind CSS v4`）
-- **路由与状态**：`TanStack Router`（URL 参数强类型同步）+ `TanStack Table v9` + `TanStack Query v5` + `Zustand v5`（`sessionStorage` 交互仿真引擎）
-- **零重型图表遥测原语**：`100% 纯手写轻量交互式 SVG 遥测组件`（`<Sparkline />`、`<SvgTelemetryChart />` 磁吸十字准星趋势图、`<Tracker />` 24h 分时可用率条、`<BarList />`、`<CategoryBar />`），零 `Recharts` 依赖。
+所有视觉与交互均 **100% 基于既有技术栈原生组件就地改造与组合**，零手写浮层/弹窗/图标轮子：
 
-## 二、反“AI 廉价模板感”视觉铁律
+- **应用底座**：`React 19` + `TypeScript` + `Vite`（默认端口 `:5285`）
+- **组件原语**：`shadcn/ui`（统一 `radix-ui` Portal 浮层、焦点陷阱与无障碍键盘导航）+ `Tailwind CSS v4`
+- **路由与状态**：`@tanstack/react-router`（支持子路径 `basepath`）+ `@tanstack/react-table` v9 + `@tanstack/react-query` v5 + `zustand` v5（`gf_admin_v2_prefs_d3` 外观偏好持久化 & `sessionStorage` 业务仿真库）
+- **表单与反馈**：`react-hook-form` + `zod` + `input-otp` + `sonner`（双通道分流：顶部居中 `appMessage` 轻提示 + 右上角含 `trackId` 的 `appNotify` 系统通知）+ `cmdk` + `lucide-react`
+- **图表与遥测**：Shadcn 官方 `ChartContainer`（`recharts` 双序列渐变面积图）+ Radix `Tooltip` 驱动的 24h 分时 `Tracker` 探针
 
-1. **默认墨黑极简（Zinc Monochrome）**：全站 95% 采用纯白、冷灰与墨黑中性层，所有 KPI 核心大字号指标统一墨黑等宽数字（`tabular-nums`），严禁彩虹数字卡片与渐变玻璃光球。
-2. **色彩仅作遥测信号**：彩色仅出现在 `6px` 状态圆点、24h 分时健康格、配额水位预警与 `1.5px` SVG 遥测曲线中；右上角外观抽屉支持随时切换「墨黑极简 / 商务钴蓝」与「浅色 / 深色 / 内嵌画布 / 通栏侧栏」。
-3. **五大标准布局母版全覆盖**：
-   - **母版 ① 极简居中登录门户**（`/sign-in`）与门禁异常页（`401/403/404/500/503`）
-   - **母版 ② 遥测型经营驾驶舱**（`/`：双序列 SVG 磁吸趋势图 + 微型趋势卡 + 24h 资源池探针 + 待办收件箱）
-   - **母版 ③ 高密客户治理表格 + 算力弹窗 + 5-Tab 全高抽屉**（`/users`：含 14 大自媒体平台账号绑定上限配置、套餐续费、财务账本保护拦截）
-   - **母版 ④ 大模型通道池与分时健康遥测**（`/ai-models`：共享池预算水位条、单通道 24h `Tracker`、在线启停与限额治理抽屉）
-   - **母版 ⑤ 双栏系统设置与指令变量编排**（`/settings` 提示词占位符含 `{地址}` 实时编译预览、`/settings/storage` OSS/COS 存储探测、`/settings/appearance` 视觉调校）及 12 个二级业务模块（`/module/$slug`）。
+## 二、Draft 3.6 核心视觉与交互规范
 
-## 三、本地或 Antigravity 云端（Remote）启动
+1. **双档克制字重（`400 / 500`）**：锁定 `Inter` + `Noto Sans SC` + `Geist Mono`，全站仅使用 `400` 与 `500` 两档字重，消除 `600/700` 中文粗黑压迫感；数值指标统一 `tabular-nums`。
+2. **冷灰画布独立白卡流（图五升级标准）**：`#f2f4f8` 冷灰画布（暗色 `#090b10`）承托 `#ffffff` 独立纯白卡片；单行 `56px` `TopBar` 面包屑承担唯一页面标题锚点，`TopBar` 下方 `16px` 直接进入首排白卡，列表页采用 `<DataTableFilterCard />` + `<DataTablePanel />` 独立双卡架构（间距 `14px`）。
+3. **品牌主色 `#377DFF` 与 9 级 `color-mix` 灰阶**：支持 7 种品牌主色预设、浅色/暗色/跟随系统、独立深色侧栏（`#12151f`）、三档内边距驱动表格密度（`compact / default / comfortable`）、`100% / 1200px` 容器宽度切换与两帧禁过渡无闪切主题。
+4. **六大核心页面全覆盖**：
+   - `/`：**经营总览**（`useCountTo` KPI 卡、可开关图例 Recharts 面积图、可跨页钻取套餐分布、任务回执弹窗、24h 通道水位）
+   - `/users`：**终端客户管理**（`/` 搜索快捷键、多维虚线筛选胶囊、状态计数快筛、四态视图演示器、丝滑无频闪 **5-Tab 客户治理抽屉**、幂等键 + `≥100,000` 大额二次确认**算力调账弹窗**、财务账本防物理删除红线 D-12、30s 免密代登票据 D-03）
+   - `/ai-models`：**大模型通道池**（共享预算多段水位、2×2 通道治理卡、`SecretCopy` 脱敏复制 D-02、360px 限额抽屉、今日/近 7 日场景消耗切换）
+   - `/approvals`：**实名认证审核**（主从分栏工作台、`A/R/↑↓` 快捷键、信用代码唯一性冲突阻断、D-09 结构化驳回理由校验、实时联动侧栏红色待审角标）
+   - `/sign-in`：**会员与总控双域认证登录页**（Client / Admin 双域切换、丝滑滑动 Tabs、60s 短信倒计时、`InputOTP` 6 位动态码、`CapsLock` 大写锁定检测、登录后实时同步顶栏右上角当前账号）
+   - `/design-system`：**量化令牌与组件规范画廊**（7 大章节 100% 真实渲染工程 React 组件与反馈真机触发台）
+
+## 三、启动与构建校验
 
 ```bash
 npm install
 npm run dev
+npm run build
 ```
-
-启动后访问 `http://localhost:5285`（所有增删改查、开户续费、算力调账、通道启停、指令编译与主题切换均在浏览器 `sessionStorage` 实时生效，右上角外观抽屉可一键重置演示数据）。
-
-## 四、在线自动预览部署
-
-仓库已内置三套零配置静态 SPA 部署清单，每次向 `main` 推送微调代码即可自动更新线上预览：
-
-1. **GitHub Pages（已内置 Action）**：在 GitHub 仓库 `Settings -> Pages -> Build and deployment -> Source` 选择 **`GitHub Actions`**，推送 `main` 后自动发布至 `https://getcodev.github.io/System-Dashboard/`。
-2. **Vercel / Cloudflare Pages**：直接导入本仓库（构建命令 `npm run build`，产物目录 `dist`），已内置 `vercel.json` 与 `public/_redirects` SPA 路由重写规则。

@@ -194,7 +194,7 @@ function PromptOrchestratorPage() {
       {/* 实时渲染预览卡 */}
       <Card className='gap-2.5 border-dashed py-3.5 shadow-none'>
         <CardHeader className='flex flex-row items-center justify-between px-4 pb-0'>
-          <CardTitle className='flex items-center gap-1.5 text-xs font-semibold'>
+          <CardTitle className='flex items-center gap-1.5 text-xs font-medium'>
             <Sparkles className='size-3.5' />
             变量注入实时编译预览（样本客户：恒泰精密）
           </CardTitle>

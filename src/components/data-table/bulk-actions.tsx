@@ -1,15 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { type ReactTable, type RowData } from '@tanstack/react-table'
-import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip'
 import { type DataTableFeatures } from './features'
 
 type DataTableBulkActionsProps<TData extends RowData> = {
@@ -30,12 +22,10 @@ export function DataTableBulkActions<TData extends RowData>({
 
   useEffect(() => {
     if (selectedCount > 0) {
-      const message = `已选中 ${selectedCount} 项${entityName}，可执行底部批量操作。`
-      queueMicrotask(() => {
-        setAnnouncement(message)
-      })
-      const timer = setTimeout(() => setAnnouncement(''), 3000)
-      return () => clearTimeout(timer)
+      const message = `已选 ${selectedCount} ${entityName}，底部批量操作栏已就绪。`
+      queueMicrotask(() => setAnnouncement(message))
+      const timer = window.setTimeout(() => setAnnouncement(''), 3000)
+      return () => window.clearTimeout(timer)
     }
   }, [selectedCount, entityName])
 
@@ -61,7 +51,7 @@ export function DataTableBulkActions<TData extends RowData>({
       case 'ArrowLeft': {
         event.preventDefault()
         const prevIndex =
-          currentIndex === 0 ? buttons.length - 1 : currentIndex - 1
+          currentIndex <= 0 ? buttons.length - 1 : currentIndex - 1
         buttons[prevIndex]?.focus()
         break
       }
@@ -100,67 +90,30 @@ export function DataTableBulkActions<TData extends RowData>({
       <div
         ref={toolbarRef}
         role='toolbar'
-        aria-label={`已选 ${selectedCount} 项${entityName}批量操作栏`}
+        aria-label={`已选 ${selectedCount} ${entityName}批量操作`}
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         className={cn(
-          'fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-xl',
-          'transition-all duration-200 ease-out',
-          'focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none'
+          'fixed bottom-6 left-1/2 z-[35] -translate-x-1/2',
+          'flex flex-wrap items-center gap-2 rounded-[12px] border border-[var(--surface-border)] bg-[var(--overlay)] px-3 py-2 shadow-[var(--shadow-bulk)]',
+          'animate-in duration-200 fade-in-0 slide-in-from-bottom-2',
+          'focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:outline-none'
         )}
       >
-        <div
-          className={cn(
-            'px-3 py-2 shadow-lg',
-            'rounded-xl border border-border/90',
-            'bg-background/95 backdrop-blur-md',
-            'flex items-center gap-x-2.5 text-xs'
-          )}
+        <span className='inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-[var(--primary-subtle)] px-2.5 text-[13px] font-medium whitespace-nowrap text-primary tabular-nums'>
+          已选 <span>{selectedCount}</span> {entityName}
+        </span>
+
+        <div className='flex items-center gap-1.5'>{children}</div>
+
+        <Button
+          type='button'
+          variant='ghost'
+          size='xs'
+          onClick={handleClearSelection}
         >
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant='outline'
-                size='icon'
-                onClick={handleClearSelection}
-                className='size-6 rounded-full'
-                aria-label='清空勾选'
-              >
-                <X className='size-3.5' />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>清空勾选 (Esc)</p>
-            </TooltipContent>
-          </Tooltip>
-
-          <Separator
-            className='data-[orientation=vertical]:h-4'
-            orientation='vertical'
-            aria-hidden='true'
-          />
-
-          <div className='flex items-center gap-x-1.5 text-xs'>
-            <span className='text-muted-foreground'>已选</span>
-            <Badge
-              variant='default'
-              className='h-5 min-w-6 justify-center rounded-md px-1.5 font-mono text-[11px] tabular-nums'
-            >
-              {selectedCount}
-            </Badge>
-            <span className='hidden text-muted-foreground sm:inline'>
-              项{entityName}
-            </span>
-          </div>
-
-          <Separator
-            className='data-[orientation=vertical]:h-4'
-            orientation='vertical'
-            aria-hidden='true'
-          />
-
-          <div className='flex items-center gap-x-1.5'>{children}</div>
-        </div>
+          取消
+        </Button>
       </div>
     </>
   )

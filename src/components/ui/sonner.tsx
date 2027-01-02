@@ -7,30 +7,42 @@ import {
 } from 'lucide-react'
 import { Toaster as Sonner, type ToasterProps } from 'sonner'
 import { useTheme } from '@/context/theme-provider'
-import { useIsMobile } from '@/hooks/use-mobile'
 
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = 'system' } = useTheme()
-  const isMobile = useIsMobile()
+  const { resolvedTheme } = useTheme()
 
   return (
     <Sonner
-      theme={theme as ToasterProps['theme']}
-      position={isMobile ? 'top-center' : 'bottom-right'}
+      theme={resolvedTheme as ToasterProps['theme']}
+      position='top-right'
+      closeButton
       className='toaster group'
       icons={{
-        success: <CircleCheckIcon className='size-4' />,
-        info: <InfoIcon className='size-4' />,
-        warning: <TriangleAlertIcon className='size-4' />,
-        error: <OctagonXIcon className='size-4' />,
-        loading: <Loader2Icon className='size-4 animate-spin' />,
+        success: (
+          <CircleCheckIcon className='size-4 text-[var(--success-fg)]' />
+        ),
+        info: <InfoIcon className='size-4 text-primary' />,
+        warning: (
+          <TriangleAlertIcon className='size-4 text-[var(--warning-fg)]' />
+        ),
+        error: <OctagonXIcon className='size-4 text-[var(--danger-fg)]' />,
+        loading: <Loader2Icon className='size-4 animate-spin text-primary' />,
+      }}
+      toastOptions={{
+        classNames: {
+          toast:
+            'font-sans rounded-[10px] border border-[var(--surface-border)] bg-[var(--overlay)] text-foreground shadow-[var(--shadow-message)]',
+          title: 'text-[13px] leading-[20px] font-medium text-foreground',
+          description:
+            'text-xs leading-[18px] font-normal text-[var(--foreground-tertiary)]',
+        },
       }}
       style={
         {
-          '--normal-bg': 'var(--popover)',
-          '--normal-text': 'var(--popover-foreground)',
-          '--normal-border': 'var(--border)',
-          '--border-radius': 'var(--radius)',
+          '--normal-bg': 'var(--overlay)',
+          '--normal-text': 'var(--foreground)',
+          '--normal-border': 'var(--surface-border)',
+          '--border-radius': '10px',
         } as React.CSSProperties
       }
       {...props}

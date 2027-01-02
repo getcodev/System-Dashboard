@@ -1,5 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html
+  lang="zh-CN"
+  data-theme="light"
+  data-density="default"
+  data-box="border"
+  data-menu="light"
+  data-container="full"
+>
   <head>
     <meta charset="UTF-8" />
     <link
@@ -15,12 +22,51 @@
       media="(prefers-color-scheme: dark)"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>星辰发 · 总管理后台 UI 预览</title>
+    <title>星辰发 · 总管理后台 v2</title>
     <meta
       name="description"
-      content="Getfa 星辰发总管理后台 UI 模板预览稿（shadcn-admin + TanStack Router + SVG Telemetry）"
+      content="Getfa 星辰发总管理后台 v2（React 19 + shadcn/ui + TanStack Router & Table + Recharts）"
     />
-    <meta name="theme-color" content="#fafafa" />
+    <meta name="theme-color" content="#f2f4f8" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500&family=Inter:wght@400;500&family=Noto+Sans+SC:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        var KEY = 'gf_admin_v2_prefs_d3'
+        var raw = JSON.parse(localStorage.getItem(KEY) || '{}')
+        var p = raw && raw.state ? raw.state : raw || {}
+        var q = new URLSearchParams(location.search)
+        ;['theme', 'density', 'menu', 'box', 'container'].forEach(function (k) {
+          if (q.get(k)) p[k] = q.get(k)
+        })
+        if (q.get('primary'))
+          p.primary = '#' + q.get('primary').replace('#', '')
+        if (q.get('collapsed')) p.collapsed = q.get('collapsed') === 'true'
+        if (q.get('transition')) p.transition = q.get('transition') !== 'false'
+        if (raw && raw.state) {
+          raw.state = Object.assign({}, raw.state, p)
+          localStorage.setItem(KEY, JSON.stringify(raw))
+        }
+        var r = document.documentElement
+        var dark =
+          p.theme === 'dark' ||
+          ((p.theme === 'auto' || p.theme === 'system') &&
+            matchMedia('(prefers-color-scheme: dark)').matches)
+        r.dataset.theme = dark ? 'dark' : 'light'
+        r.classList.toggle('dark', dark)
+        r.classList.toggle('light', !dark)
+        if (p.density) r.dataset.density = p.density
+        if (p.menu) r.dataset.menu = p.menu
+        if (p.box) r.dataset.box = p.box
+        if (p.container) r.dataset.container = p.container
+        if (p.transition === false) r.dataset.motion = 'off'
+        if (p.primary) r.style.setProperty('--primary', p.primary)
+      } catch (e) {}
+    </script>
   </head>
 
   <body>

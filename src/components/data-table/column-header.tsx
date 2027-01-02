@@ -1,7 +1,6 @@
 import { type Column, type RowData } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronsUpDown, EyeOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,50 +16,67 @@ type DataTableColumnHeaderProps<
 > = React.HTMLAttributes<HTMLDivElement> & {
   column: Column<DataTableFeatures, TData, TValue>
   title: string
+  align?: 'left' | 'right'
 }
 
 export function DataTableColumnHeader<TData extends RowData, TValue>({
   column,
   title,
+  align = 'left',
   className,
 }: DataTableColumnHeaderProps<TData, TValue>) {
   if (!column.getCanSort()) {
-    return <div className={cn('text-xs font-medium', className)}>{title}</div>
+    return (
+      <div
+        className={cn(
+          'text-[13px] font-medium',
+          align === 'right' && 'text-end',
+          className
+        )}
+      >
+        {title}
+      </div>
+    )
   }
 
   return (
-    <div className={cn('flex items-center space-x-2', className)}>
-      <DropdownMenu>
+    <div
+      className={cn(
+        'flex items-center',
+        align === 'right' && 'justify-end',
+        className
+      )}
+    >
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button
-            variant='ghost'
-            size='sm'
-            className='-ms-2 h-8 px-2 text-xs font-medium data-[state=open]:bg-accent'
+          <button
+            type='button'
+            className='inline-flex items-center gap-1 rounded-[4px] py-0.5 text-[13px] font-medium text-[var(--foreground-tertiary)] transition-colors outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-[var(--ring)] data-[state=open]:text-foreground'
           >
             <span>{title}</span>
             {column.getIsSorted() === 'desc' ? (
-              <ArrowDown className='ms-1.5 h-3.5 w-3.5' />
+              <ArrowDown className='size-3.5 text-primary' />
             ) : column.getIsSorted() === 'asc' ? (
-              <ArrowUp className='ms-1.5 h-3.5 w-3.5' />
+              <ArrowUp className='size-3.5 text-primary' />
             ) : (
-              <ChevronsUpDown className='ms-1.5 h-3.5 w-3.5 opacity-60' />
+              <ChevronsUpDown className='size-3.5 opacity-60' />
             )}
-          </Button>
+          </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align='start'>
+        <DropdownMenuContent align={align === 'right' ? 'end' : 'start'}>
           <DropdownMenuItem onClick={() => column.toggleSorting(false)}>
-            <ArrowUp className='size-3.5 text-muted-foreground/70' />
+            <ArrowUp className='size-3.5' />
             升序排列
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => column.toggleSorting(true)}>
-            <ArrowDown className='size-3.5 text-muted-foreground/70' />
+            <ArrowDown className='size-3.5' />
             降序排列
           </DropdownMenuItem>
           {column.getCanHide() && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => column.toggleVisibility(false)}>
-                <EyeOff className='size-3.5 text-muted-foreground/70' />
+                <EyeOff className='size-3.5' />
                 隐藏此列
               </DropdownMenuItem>
             </>
